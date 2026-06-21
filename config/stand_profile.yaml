@@ -1,0 +1,50 @@
+# A1_Base guarded IK stand profile.
+#
+# This profile is consumed by the shell wrappers as documented parameters.
+# The current C++ probe accepts CLI flags; this YAML is the single place for
+# humans to review the intended staged stand procedure.
+
+stand_stages:
+  - ratio: 0.25
+    steps: 8
+    max_step_dq: 0.09
+    max_total_dq: 0.65
+    cycles_per_step: 400
+    hold_cycles: 800
+    kp_scale: 0.45
+    kd_scale: 0.75
+  - ratio: 0.50
+    steps: 12
+    max_step_dq: 0.09
+    max_total_dq: 0.75
+    cycles_per_step: 400
+    hold_cycles: 800
+    kp_scale: 0.45
+    kd_scale: 0.75
+  - ratio: 0.75
+    steps: 16
+    max_step_dq: 0.09
+    max_total_dq: 0.95
+    cycles_per_step: 400
+    hold_cycles: 800
+    kp_scale: 0.45
+    kd_scale: 0.75
+  - ratio: 1.00
+    steps: 20
+    max_step_dq: 0.09
+    max_total_dq: 1.10
+    cycles_per_step: 400
+    hold_cycles: 800
+    kp_scale: 0.65
+    kd_scale: 0.85
+
+normal_stand_feet_body:
+  FR: [0.1805, -0.1308, -0.3180]
+  FL: [0.1805,  0.1308, -0.3180]
+  RR: [-0.1805, -0.1308, -0.3180]
+  RL: [-0.1805,  0.1308, -0.3180]
+
+official_a1_joint_limits_rad:
+  hip: [-0.802, 0.802]
+  thigh: [-1.05, 4.19]
+  calf: [-2.70, -0.916]

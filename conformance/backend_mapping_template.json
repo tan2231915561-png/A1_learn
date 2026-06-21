@@ -1,0 +1,103 @@
+{
+  "adapter_name": "填写用户平台适配层名称",
+  "standard_version": "0.1",
+  "platform": "simulation | real_robot | log_replay | other",
+  "raw_dependency": "填写用户使用的底层依赖，例如 Unitree SDK、ROS、MuJoCo、Isaac、Webots、自研 UDP",
+  "raw_joint_order": [
+    "填写 raw[0] 的关节名",
+    "填写 raw[1] 的关节名",
+    "填写 raw[2] 的关节名",
+    "填写 raw[3] 的关节名",
+    "填写 raw[4] 的关节名",
+    "填写 raw[5] 的关节名",
+    "填写 raw[6] 的关节名",
+    "填写 raw[7] 的关节名",
+    "填写 raw[8] 的关节名",
+    "填写 raw[9] 的关节名",
+    "填写 raw[10] 的关节名",
+    "填写 raw[11] 的关节名"
+  ],
+  "standard_joint_order": [
+    "FR_hip",
+    "FR_thigh",
+    "FR_calf",
+    "FL_hip",
+    "FL_thigh",
+    "FL_calf",
+    "RR_hip",
+    "RR_thigh",
+    "RR_calf",
+    "RL_hip",
+    "RL_thigh",
+    "RL_calf"
+  ],
+  "raw_to_standard_index": [
+    "填写 raw index for FR_hip",
+    "填写 raw index for FR_thigh",
+    "填写 raw index for FR_calf",
+    "填写 raw index for FL_hip",
+    "填写 raw index for FL_thigh",
+    "填写 raw index for FL_calf",
+    "填写 raw index for RR_hip",
+    "填写 raw index for RR_thigh",
+    "填写 raw index for RR_calf",
+    "填写 raw index for RL_hip",
+    "填写 raw index for RL_thigh",
+    "填写 raw index for RL_calf"
+  ],
+  "standard_q_rad": "standard_q = sign * raw_q * raw_angle_scale + zero_offset_rad",
+  "raw_q_command": "raw_q = (standard_q_des - zero_offset_rad) / (sign * raw_angle_scale)",
+  "sign": [
+    "填写 FR_hip sign",
+    "填写 FR_thigh sign",
+    "填写 FR_calf sign",
+    "填写 FL_hip sign",
+    "填写 FL_thigh sign",
+    "填写 FL_calf sign",
+    "填写 RR_hip sign",
+    "填写 RR_thigh sign",
+    "填写 RR_calf sign",
+    "填写 RL_hip sign",
+    "填写 RL_thigh sign",
+    "填写 RL_calf sign"
+  ],
+  "zero_offset_rad": [
+    "填写 FR_hip zero offset",
+    "填写 FR_thigh zero offset",
+    "填写 FR_calf zero offset",
+    "填写 FL_hip zero offset",
+    "填写 FL_thigh zero offset",
+    "填写 FL_calf zero offset",
+    "填写 RR_hip zero offset",
+    "填写 RR_thigh zero offset",
+    "填写 RR_calf zero offset",
+    "填写 RL_hip zero offset",
+    "填写 RL_thigh zero offset",
+    "填写 RL_calf zero offset"
+  ],
+  "unit_scale": {
+    "raw_angle_to_rad": "填写系数",
+    "raw_angular_velocity_to_rad_per_sec": "填写系数",
+    "raw_torque_to_nm": "填写系数",
+    "raw_time_to_sec": "填写系数",
+    "raw_force_to_n": "填写系数"
+  },
+  "gain_semantics": {
+    "kp": "说明是否等效 N*m/rad；如果不是，说明转换关系",
+    "kd": "说明是否等效 N*m/(rad/s)；如果不是，说明转换关系"
+  },
+  "disabled_command_raw_mapping": {
+    "policy": "zero_torque | damping | platform_stop_placeholder | other",
+    "description": "填写 A1MotorCmd.enabled == false 时实际发送的 raw 命令"
+  },
+  "freshness_policy": {
+    "timestamp_source": "填写 timestamp 来源",
+    "max_stale_sec": "填写最大 stale 时间",
+    "duplicate_tick_policy": "填写重复 tick 处理方式"
+  },
+  "round_trip_tolerance": {
+    "q_rad": "填写容差",
+    "dq_rad_per_sec": "填写容差",
+    "tau_nm": "填写容差"
+  }
+}

@@ -1,0 +1,14 @@
+core/build/
+sdk/build/
+dist/
+build/
+*.o
+*.a
+*.so
+*.dll
+*.exe
+*.pdb
+*.pyc
+__pycache__/
+logs/*
+!logs/.gitkeep

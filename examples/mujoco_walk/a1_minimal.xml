@@ -1,0 +1,92 @@
+<mujoco model="a1_base_minimal">
+  <compiler angle="radian" coordinate="local"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="RK4"/>
+  <default>
+    <joint damping="1.0" armature="0.02" limited="true"/>
+    <geom friction="1.2 0.02 0.001" condim="3"/>
+  </default>
+  <asset>
+    <material name="body" rgba="0.25 0.28 0.30 1"/>
+    <material name="leg" rgba="0.08 0.10 0.12 1"/>
+    <material name="foot" rgba="0.04 0.04 0.04 1"/>
+    <material name="floor" rgba="0.55 0.58 0.60 1"/>
+  </asset>
+  <worldbody>
+    <geom name="floor" type="plane" size="8 8 0.1" material="floor"/>
+    <body name="trunk" pos="0 0 0.34">
+      <freejoint name="root"/>
+      <geom name="trunk_geom" type="box" size="0.24 0.08 0.045" mass="8.0" material="body"/>
+
+      <body name="FR_hip_body" pos="0.1805 -0.047 0">
+        <joint name="FR_hip" type="hinge" axis="1 0 0" range="-0.802851 0.802851"/>
+        <geom type="capsule" fromto="0 0 0 0 -0.0838 0" size="0.022" mass="0.25" material="leg"/>
+        <body name="FR_thigh_body" pos="0 -0.0838 0">
+          <joint name="FR_thigh" type="hinge" axis="0 1 0" range="-1.047198 4.188790"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.018" mass="0.35" material="leg"/>
+          <body name="FR_calf_body" pos="0 0 -0.2">
+            <joint name="FR_calf" type="hinge" axis="0 1 0" range="-2.696534 -0.916298"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.014" mass="0.25" material="leg"/>
+            <geom name="FR_foot" type="sphere" pos="0 0 -0.2" size="0.025" mass="0.08" material="foot"/>
+          </body>
+        </body>
+      </body>
+
+      <body name="FL_hip_body" pos="0.1805 0.047 0">
+        <joint name="FL_hip" type="hinge" axis="1 0 0" range="-0.802851 0.802851"/>
+        <geom type="capsule" fromto="0 0 0 0 0.0838 0" size="0.022" mass="0.25" material="leg"/>
+        <body name="FL_thigh_body" pos="0 0.0838 0">
+          <joint name="FL_thigh" type="hinge" axis="0 1 0" range="-1.047198 4.188790"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.018" mass="0.35" material="leg"/>
+          <body name="FL_calf_body" pos="0 0 -0.2">
+            <joint name="FL_calf" type="hinge" axis="0 1 0" range="-2.696534 -0.916298"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.014" mass="0.25" material="leg"/>
+            <geom name="FL_foot" type="sphere" pos="0 0 -0.2" size="0.025" mass="0.08" material="foot"/>
+          </body>
+        </body>
+      </body>
+
+      <body name="RR_hip_body" pos="-0.1805 -0.047 0">
+        <joint name="RR_hip" type="hinge" axis="1 0 0" range="-0.802851 0.802851"/>
+        <geom type="capsule" fromto="0 0 0 0 -0.0838 0" size="0.022" mass="0.25" material="leg"/>
+        <body name="RR_thigh_body" pos="0 -0.0838 0">
+          <joint name="RR_thigh" type="hinge" axis="0 1 0" range="-1.047198 4.188790"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.018" mass="0.35" material="leg"/>
+          <body name="RR_calf_body" pos="0 0 -0.2">
+            <joint name="RR_calf" type="hinge" axis="0 1 0" range="-2.696534 -0.916298"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.014" mass="0.25" material="leg"/>
+            <geom name="RR_foot" type="sphere" pos="0 0 -0.2" size="0.025" mass="0.08" material="foot"/>
+          </body>
+        </body>
+      </body>
+
+      <body name="RL_hip_body" pos="-0.1805 0.047 0">
+        <joint name="RL_hip" type="hinge" axis="1 0 0" range="-0.802851 0.802851"/>
+        <geom type="capsule" fromto="0 0 0 0 0.0838 0" size="0.022" mass="0.25" material="leg"/>
+        <body name="RL_thigh_body" pos="0 0.0838 0">
+          <joint name="RL_thigh" type="hinge" axis="0 1 0" range="-1.047198 4.188790"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.018" mass="0.35" material="leg"/>
+          <body name="RL_calf_body" pos="0 0 -0.2">
+            <joint name="RL_calf" type="hinge" axis="0 1 0" range="-2.696534 -0.916298"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.2" size="0.014" mass="0.25" material="leg"/>
+            <geom name="RL_foot" type="sphere" pos="0 0 -0.2" size="0.025" mass="0.08" material="foot"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <position name="FR_hip_pos" joint="FR_hip" kp="35" ctrlrange="-0.802851 0.802851"/>
+    <position name="FR_thigh_pos" joint="FR_thigh" kp="45" ctrlrange="-1.047198 4.188790"/>
+    <position name="FR_calf_pos" joint="FR_calf" kp="45" ctrlrange="-2.696534 -0.916298"/>
+    <position name="FL_hip_pos" joint="FL_hip" kp="35" ctrlrange="-0.802851 0.802851"/>
+    <position name="FL_thigh_pos" joint="FL_thigh" kp="45" ctrlrange="-1.047198 4.188790"/>
+    <position name="FL_calf_pos" joint="FL_calf" kp="45" ctrlrange="-2.696534 -0.916298"/>
+    <position name="RR_hip_pos" joint="RR_hip" kp="35" ctrlrange="-0.802851 0.802851"/>
+    <position name="RR_thigh_pos" joint="RR_thigh" kp="45" ctrlrange="-1.047198 4.188790"/>
+    <position name="RR_calf_pos" joint="RR_calf" kp="45" ctrlrange="-2.696534 -0.916298"/>
+    <position name="RL_hip_pos" joint="RL_hip" kp="35" ctrlrange="-0.802851 0.802851"/>
+    <position name="RL_thigh_pos" joint="RL_thigh" kp="45" ctrlrange="-1.047198 4.188790"/>
+    <position name="RL_calf_pos" joint="RL_calf" kp="45" ctrlrange="-2.696534 -0.916298"/>
+  </actuator>
+</mujoco>
+
