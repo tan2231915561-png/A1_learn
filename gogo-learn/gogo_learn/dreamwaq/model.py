@@ -1,0 +1,617 @@
+from __future__ import annotations
+
+from typing import Any, NamedTuple, NoReturn
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.distributions import Normal
+
+try:
+    from tensordict import TensorDict
+except ModuleNotFoundError:  # pragma: no cover - imported in the IsaacLab environment.
+    TensorDict = Any
+
+try:
+    from rsl_rl.networks import EmpiricalNormalization
+except ModuleNotFoundError:  # pragma: no cover - unit tests can still use the core modules.
+    EmpiricalNormalization = None
+
+
+def _activation(name: str) -> nn.Module:
+    key = name.lower()
+    if key == "elu":
+        return nn.ELU()
+    if key == "relu":
+        return nn.ReLU()
+    if key == "tanh":
+        return nn.Tanh()
+    if key == "gelu":
+        return nn.GELU()
+    if key in {"silu", "swish"}:
+        return nn.SiLU()
+    raise ValueError(f"unsupported activation: {name}")
+
+
+def _mlp(input_dim: int, hidden_dims: list[int] | tuple[int, ...], output_dim: int, activation: str) -> nn.Sequential:
+    layers: list[nn.Module] = []
+    last_dim = input_dim
+    for hidden_dim in hidden_dims:
+        layers.append(nn.Linear(last_dim, hidden_dim))
+        layers.append(_activation(activation))
+        last_dim = hidden_dim
+    layers.append(nn.Linear(last_dim, output_dim))
+    return nn.Sequential(*layers)
+
+
+def coefficient_of_variation(values: torch.Tensor, eps: float = 1.0e-6) -> torch.Tensor:
+    """Return reward coefficient of variation used by DreamWaQ AdaBoot."""
+    flat = values.float().reshape(-1)
+    if flat.numel() == 0:
+        return flat.new_tensor(1.0)
+    mean = flat.mean().abs().clamp_min(eps)
+    if flat.numel() == 1:
+        return flat.new_tensor(1.0)
+    return flat.std(unbiased=False) / mean
+
+
+def adaboot_probability(values: torch.Tensor) -> torch.Tensor:
+    """DreamWaQ adaptive bootstrapping probability: p_boot = 1 - tanh(CV(R))."""
+    return 1.0 - torch.tanh(coefficient_of_variation(values))
+
+
+class CENetOutput(NamedTuple):
+    velocity: torch.Tensor
+    context: torch.Tensor
+    reconstructed_next_obs: torch.Tensor
+    latent_mu: torch.Tensor
+    latent_logvar: torch.Tensor
+    velocity_mu: torch.Tensor
+    velocity_logvar: torch.Tensor
+
+
+class ContextAidedEstimator(nn.Module):
+    """Context-aided estimator network from DreamWaQ.
+
+    It consumes temporal proprioceptive observations and jointly estimates
+    body velocity plus a latent context, while reconstructing the next
+    proprioceptive observation through a beta-VAE objective.
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        history_length: int = 5,
+        velocity_dim: int = 3,
+        context_dim: int = 16,
+        sample_velocity: bool = False,
+        encoder_hidden_dims: list[int] | tuple[int, ...] = (128, 64),
+        decoder_hidden_dims: list[int] | tuple[int, ...] = (64, 128),
+        activation: str = "elu",
+    ) -> None:
+        super().__init__()
+        self.obs_dim = int(obs_dim)
+        self.history_length = int(history_length)
+        self.velocity_dim = int(velocity_dim)
+        self.context_dim = int(context_dim)
+        self.sample_velocity = bool(sample_velocity)
+
+        history_dim = self.obs_dim * self.history_length
+        velocity_output_dim = 2 * self.velocity_dim if self.sample_velocity else self.velocity_dim
+        self.encoder = _mlp(history_dim, encoder_hidden_dims, velocity_output_dim + 2 * self.context_dim, activation)
+        self.decoder = _mlp(self.context_dim + self.velocity_dim, decoder_hidden_dims, self.obs_dim, activation)
+
+    @torch.jit.unused
+    def forward(
+        self,
+        obs_history: torch.Tensor,
+        current_obs: torch.Tensor | None = None,
+        force_sample: bool = False,
+    ) -> CENetOutput:
+        flat_history = self.flatten_history(obs_history)
+        if current_obs is None:
+            current_obs = flat_history[:, -self.obs_dim :]
+
+        encoded = self.encoder(flat_history)
+        velocity_mu, velocity_logvar, latent_stats = self._split_encoded(encoded)
+        velocity = self.reparameterize(
+            velocity_mu,
+            velocity_logvar,
+            force_sample=force_sample and self.sample_velocity,
+        )
+        latent_mu, latent_logvar = latent_stats.chunk(2, dim=-1)
+        context = self.reparameterize(latent_mu, latent_logvar, force_sample=force_sample)
+        decoder_input = torch.cat((context, velocity), dim=-1)
+        reconstructed_next_obs = self.decoder(decoder_input)
+        return CENetOutput(
+            velocity,
+            context,
+            reconstructed_next_obs,
+            latent_mu,
+            latent_logvar,
+            velocity_mu,
+            velocity_logvar,
+        )
+
+    @torch.jit.unused
+    def deterministic(self, obs_history: torch.Tensor, current_obs: torch.Tensor | None = None) -> CENetOutput:
+        flat_history = self.flatten_history(obs_history)
+        if current_obs is None:
+            current_obs = flat_history[:, -self.obs_dim :]
+        encoded = self.encoder(flat_history)
+        velocity, velocity_logvar, latent_stats = self._split_encoded(encoded)
+        latent_mu, latent_logvar = latent_stats.chunk(2, dim=-1)
+        decoder_input = torch.cat((latent_mu, velocity), dim=-1)
+        reconstructed_next_obs = self.decoder(decoder_input)
+        return CENetOutput(
+            velocity,
+            latent_mu,
+            reconstructed_next_obs,
+            latent_mu,
+            latent_logvar,
+            velocity,
+            velocity_logvar,
+        )
+
+    def infer(self, obs_history: torch.Tensor, current_obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        encoded = self.encoder(obs_history)
+        velocity, _, latent_stats = self._split_encoded(encoded)
+        latent_mu, _ = latent_stats.chunk(2, dim=-1)
+        return velocity, latent_mu
+
+    @torch.jit.unused
+    def loss(
+        self,
+        output: CENetOutput,
+        target_velocity: torch.Tensor,
+        target_next_obs: torch.Tensor,
+        beta: float = 1.0,
+        reconstruction_mask: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        estimation = F.mse_loss(output.velocity, target_velocity)
+        reconstruction_error = (output.reconstructed_next_obs - target_next_obs).pow(2)
+        if reconstruction_mask is None:
+            reconstruction = reconstruction_error.mean()
+        else:
+            mask = reconstruction_mask.to(device=reconstruction_error.device, dtype=torch.bool)
+            if mask.dim() == 1:
+                mask = mask.unsqueeze(-1)
+            if mask.any():
+                reconstruction = reconstruction_error.masked_select(mask.expand_as(reconstruction_error)).mean()
+            else:
+                reconstruction = reconstruction_error.sum() * 0.0
+        kl = -0.5 * torch.mean(1.0 + output.latent_logvar - output.latent_mu.pow(2) - output.latent_logvar.exp())
+        total = estimation + reconstruction + float(beta) * kl
+        return {
+            "total": total,
+            "estimation": estimation,
+            "reconstruction": reconstruction,
+            "kl": kl,
+        }
+
+    @torch.jit.unused
+    def flatten_history(self, obs_history: torch.Tensor) -> torch.Tensor:
+        if obs_history.dim() == 3:
+            if obs_history.shape[1] != self.history_length or obs_history.shape[2] != self.obs_dim:
+                raise ValueError(
+                    "obs_history must have shape "
+                    f"(N, {self.history_length}, {self.obs_dim}), got {tuple(obs_history.shape)}"
+                )
+            return obs_history.reshape(obs_history.shape[0], self.history_length * self.obs_dim)
+        if obs_history.dim() == 2:
+            expected_dim = self.history_length * self.obs_dim
+            if obs_history.shape[-1] != expected_dim:
+                raise ValueError(f"flat obs_history dim must be {expected_dim}, got {obs_history.shape[-1]}")
+            return obs_history
+        raise ValueError(f"obs_history must be rank 2 or 3, got rank {obs_history.dim()}")
+
+    def _split_encoded(self, encoded: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        if self.sample_velocity:
+            velocity_mu = encoded[:, : self.velocity_dim]
+            velocity_logvar = encoded[:, self.velocity_dim : 2 * self.velocity_dim]
+            latent_stats = encoded[:, 2 * self.velocity_dim :]
+            return velocity_mu, velocity_logvar, latent_stats
+        velocity = encoded[:, : self.velocity_dim]
+        velocity_logvar = torch.zeros_like(velocity)
+        latent_stats = encoded[:, self.velocity_dim :]
+        return velocity, velocity_logvar, latent_stats
+
+    @staticmethod
+    def reparameterize(mu: torch.Tensor, logvar: torch.Tensor, force_sample: bool = False) -> torch.Tensor:
+        if not force_sample and not mu.requires_grad:
+            return mu
+        std = torch.exp(0.5 * logvar)
+        return mu + torch.randn_like(std) * std
+
+
+class DreamWaQPolicyCore(nn.Module):
+    def __init__(
+        self,
+        obs_dim: int,
+        velocity_dim: int,
+        context_dim: int,
+        action_dim: int,
+        hidden_dims: list[int] | tuple[int, ...] = (512, 256, 128),
+        activation: str = "elu",
+    ) -> None:
+        super().__init__()
+        self.net = _mlp(obs_dim + velocity_dim + context_dim, hidden_dims, action_dim, activation)
+
+    def forward(self, current_obs: torch.Tensor, velocity: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+        return self.net(torch.cat((current_obs, velocity, context), dim=-1))
+
+
+def reorder_term_major_history(
+    history: torch.Tensor,
+    history_length: int,
+    current_obs_dim: int,
+    term_dims: tuple[int, ...] | list[int] | None,
+) -> torch.Tensor:
+    """Convert IsaacLab term-major flattened history into frame-major history."""
+    if term_dims is None or history.dim() != 2:
+        return history
+    if sum(term_dims) != current_obs_dim:
+        raise ValueError(f"actor observation term dims must sum to {current_obs_dim}, got {term_dims}")
+    expected_dim = history_length * current_obs_dim
+    if history.shape[-1] != expected_dim:
+        raise ValueError(f"history dim must be {expected_dim}, got {history.shape[-1]}")
+    chunks = []
+    start = 0
+    for term_dim in term_dims:
+        width = term_dim * history_length
+        term_history = history[:, start : start + width].reshape(history.shape[0], history_length, term_dim)
+        chunks.append(term_history)
+        start += width
+    if start != history.shape[-1]:
+        raise ValueError(f"term dims consumed {start} history values, got {history.shape[-1]}")
+    return torch.cat(chunks, dim=-1).reshape(history.shape[0], history_length * current_obs_dim)
+
+
+class DreamWaQInferenceActor(nn.Module):
+    """Single-input deployable actor: history -> CENet -> action."""
+
+    def __init__(
+        self,
+        cenet: ContextAidedEstimator,
+        actor_core: DreamWaQPolicyCore,
+        obs_dim: int,
+        actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
+    ) -> None:
+        super().__init__()
+        self.cenet = cenet
+        self.actor_core = actor_core
+        self.obs_dim = int(obs_dim)
+        self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
+        self.in_features = self.cenet.obs_dim * self.cenet.history_length
+        if self.actor_obs_term_dims is None:
+            self.register_buffer("_term_dims_tensor", torch.empty(0, dtype=torch.long), persistent=False)
+        else:
+            self.register_buffer(
+                "_term_dims_tensor",
+                torch.tensor(self.actor_obs_term_dims, dtype=torch.long),
+                persistent=False,
+            )
+
+    def forward(self, history: torch.Tensor) -> torch.Tensor:
+        history = self._reorder_history_for_export(history)
+        current_obs = history[:, -self.obs_dim :]
+        velocity, context = self.cenet.infer(history, current_obs)
+        return self.actor_core(current_obs, velocity, context)
+
+    def _reorder_history_for_export(self, history: torch.Tensor) -> torch.Tensor:
+        if self._term_dims_tensor.numel() == 0 or history.dim() != 2:
+            return history
+        chunks = torch.jit.annotate(list[torch.Tensor], [])
+        start = 0
+        for term_index in range(int(self._term_dims_tensor.numel())):
+            term_dim = int(self._term_dims_tensor[term_index].item())
+            width = term_dim * self.cenet.history_length
+            term_history = history[:, start : start + width].reshape(history.shape[0], self.cenet.history_length, term_dim)
+            chunks.append(term_history)
+            start += width
+        return torch.cat(chunks, dim=-1).reshape(history.shape[0], self.cenet.history_length * self.obs_dim)
+
+    @torch.jit.unused
+    def __getitem__(self, index: int) -> "DreamWaQInferenceActor":
+        """Expose input width for IsaacLab's ONNX exporter, which expects Sequential-like actors."""
+        if index != 0:
+            raise IndexError(index)
+        return self
+
+
+class DreamWaQValueCore(nn.Module):
+    def __init__(
+        self,
+        critic_obs_dim: int,
+        hidden_dims: list[int] | tuple[int, ...] = (512, 256, 128),
+        activation: str = "elu",
+    ) -> None:
+        super().__init__()
+        self.net = _mlp(critic_obs_dim, hidden_dims, 1, activation)
+
+    def forward(self, critic_obs: torch.Tensor) -> torch.Tensor:
+        return self.net(critic_obs)
+
+
+class DreamWaQActorCritic(nn.Module):
+    """RSL-RL compatible DreamWaQ actor-critic.
+
+    The actor receives only temporal proprioception plus CENet estimates.
+    The critic can receive privileged observations according to the env
+    observation mapping.
+    """
+
+    is_recurrent: bool = False
+
+    def __init__(
+        self,
+        obs: TensorDict,
+        obs_groups: dict[str, list[str]],
+        num_actions: int,
+        actor_obs_normalization: bool = False,
+        critic_obs_normalization: bool = False,
+        actor_hidden_dims: tuple[int, ...] | list[int] = (512, 256, 128),
+        critic_hidden_dims: tuple[int, ...] | list[int] = (512, 256, 128),
+        cenet_encoder_hidden_dims: tuple[int, ...] | list[int] = (128, 64),
+        cenet_decoder_hidden_dims: tuple[int, ...] | list[int] = (64, 128),
+        activation: str = "elu",
+        init_noise_std: float = 1.0,
+        noise_std_type: str = "scalar",
+        state_dependent_std: bool = False,
+        history_length: int = 5,
+        current_obs_dim: int | None = None,
+        velocity_dim: int = 3,
+        context_dim: int = 16,
+        history_obs_group: str = "policy",
+        current_obs_group: str | None = None,
+        critic_velocity_slice: tuple[int, int] | None = None,
+        actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
+        actor_cenet_mode: str = "deterministic",
+        cenet_sample_velocity: bool = False,
+        **kwargs: dict[str, Any],
+    ) -> None:
+        if kwargs:
+            print(
+                "DreamWaQActorCritic.__init__ got unexpected arguments, which will be ignored: "
+                + str([key for key in kwargs])
+            )
+        super().__init__()
+        if state_dependent_std:
+            raise ValueError("DreamWaQActorCritic does not implement state-dependent std yet.")
+
+        self.obs_groups = obs_groups
+        self.history_length = int(history_length)
+        self.velocity_dim = int(velocity_dim)
+        self.context_dim = int(context_dim)
+        self.history_obs_group = history_obs_group
+        self.current_obs_group = current_obs_group
+        self.critic_velocity_slice = critic_velocity_slice
+        self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
+        self.actor_cenet_mode = str(actor_cenet_mode)
+        if self.actor_cenet_mode not in {"deterministic", "sample"}:
+            raise ValueError(
+                f"actor_cenet_mode must be 'deterministic' or 'sample', got {self.actor_cenet_mode!r}"
+            )
+        self.cenet_sample_velocity = bool(cenet_sample_velocity)
+        self.noise_std_type = noise_std_type
+        self.state_dependent_std = False
+
+        if history_obs_group not in obs:
+            raise ValueError(f"history obs group '{history_obs_group}' not in observations: {list(obs.keys())}")
+
+        history_dim = obs[history_obs_group].shape[-1]
+        if current_obs_group is not None and current_obs_group not in obs:
+            raise ValueError(f"current obs group '{current_obs_group}' not in observations: {list(obs.keys())}")
+        if current_obs_dim is None:
+            if current_obs_group is not None:
+                current_obs_dim = obs[current_obs_group].shape[-1]
+            elif history_dim % self.history_length != 0:
+                raise ValueError(
+                    f"history dim {history_dim} is not divisible by history_length {self.history_length}; "
+                    "pass current_obs_dim explicitly"
+                )
+            else:
+                current_obs_dim = history_dim // self.history_length
+        self.current_obs_dim = int(current_obs_dim)
+        if self.actor_obs_term_dims is not None:
+            if sum(self.actor_obs_term_dims) != self.current_obs_dim:
+                raise ValueError(
+                    "actor_obs_term_dims must sum to current_obs_dim "
+                    f"{self.current_obs_dim}, got {self.actor_obs_term_dims}"
+                )
+            expected_history_dim = self.current_obs_dim * self.history_length
+            if history_dim != expected_history_dim:
+                raise ValueError(f"history dim must be {expected_history_dim}, got {history_dim}")
+
+        num_critic_obs = 0
+        for obs_group in obs_groups["critic"]:
+            assert len(obs[obs_group].shape) == 2, "DreamWaQActorCritic only supports 1D critic observations."
+            num_critic_obs += obs[obs_group].shape[-1]
+
+        self.cenet = ContextAidedEstimator(
+            obs_dim=self.current_obs_dim,
+            history_length=self.history_length,
+            velocity_dim=self.velocity_dim,
+            context_dim=self.context_dim,
+            sample_velocity=self.cenet_sample_velocity,
+            encoder_hidden_dims=cenet_encoder_hidden_dims,
+            decoder_hidden_dims=cenet_decoder_hidden_dims,
+            activation=activation,
+        )
+        self._actor_core = DreamWaQPolicyCore(
+            obs_dim=self.current_obs_dim,
+            velocity_dim=self.velocity_dim,
+            context_dim=self.context_dim,
+            action_dim=num_actions,
+            hidden_dims=actor_hidden_dims,
+            activation=activation,
+        )
+        self.actor = DreamWaQInferenceActor(
+            self.cenet,
+            self._actor_core,
+            self.current_obs_dim,
+            actor_obs_term_dims=self.actor_obs_term_dims,
+        )
+        self.critic = DreamWaQValueCore(num_critic_obs, hidden_dims=critic_hidden_dims, activation=activation)
+
+        self.actor_obs_normalization = actor_obs_normalization
+        self.critic_obs_normalization = critic_obs_normalization
+        if actor_obs_normalization:
+            if EmpiricalNormalization is None:
+                raise ModuleNotFoundError("rsl_rl is required for actor observation normalization")
+            self.actor_obs_normalizer = EmpiricalNormalization(history_dim)
+        else:
+            self.actor_obs_normalizer = nn.Identity()
+        if critic_obs_normalization:
+            if EmpiricalNormalization is None:
+                raise ModuleNotFoundError("rsl_rl is required for critic observation normalization")
+            self.critic_obs_normalizer = EmpiricalNormalization(num_critic_obs)
+        else:
+            self.critic_obs_normalizer = nn.Identity()
+
+        if self.noise_std_type == "scalar":
+            self.std = nn.Parameter(init_noise_std * torch.ones(num_actions))
+        elif self.noise_std_type == "log":
+            self.log_std = nn.Parameter(torch.log(init_noise_std * torch.ones(num_actions)))
+        else:
+            raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
+
+        self.distribution: Normal | None = None
+        Normal.set_default_validate_args(False)
+        self._last_cenet_output: CENetOutput | None = None
+        self._last_actor_input: dict[str, torch.Tensor] | None = None
+
+    def reset(self, dones: torch.Tensor | None = None) -> None:
+        pass
+
+    def forward(self) -> NoReturn:
+        raise NotImplementedError
+
+    @property
+    def action_mean(self) -> torch.Tensor:
+        return self.distribution.mean
+
+    @property
+    def action_std(self) -> torch.Tensor:
+        return self.distribution.stddev
+
+    @property
+    def entropy(self) -> torch.Tensor:
+        return self.distribution.entropy().sum(dim=-1)
+
+    def act(self, obs: TensorDict, **kwargs: dict[str, Any]) -> torch.Tensor:
+        mean = self.compute_action_mean(obs, deterministic_cenet=False, **kwargs)
+        self._update_distribution(mean)
+        return self.distribution.sample()
+
+    def act_inference(self, obs: TensorDict) -> torch.Tensor:
+        return self.compute_action_mean(obs, deterministic_cenet=True)
+
+    def evaluate(self, obs: TensorDict, **kwargs: dict[str, Any]) -> torch.Tensor:
+        del kwargs
+        critic_obs = self.critic_obs_normalizer(self.get_critic_obs(obs))
+        return self.critic(critic_obs)
+
+    def compute_action_mean(
+        self,
+        obs: TensorDict,
+        deterministic_cenet: bool = False,
+        privileged_velocity: torch.Tensor | None = None,
+        use_estimator_mask: torch.Tensor | None = None,
+        **kwargs: dict[str, Any],
+    ) -> torch.Tensor:
+        del kwargs
+        history = self.reorder_history(self.get_actor_history(obs))
+        history = self.actor_obs_normalizer(history)
+        current_obs = self.get_current_actor_obs(obs, history)
+        if self.actor_cenet_mode == "sample":
+            cenet_output = self.cenet(history, current_obs, force_sample=True)
+        else:
+            cenet_output = self.cenet.deterministic(history, current_obs)
+        velocity = cenet_output.velocity
+        if privileged_velocity is not None:
+            if use_estimator_mask is None:
+                use_estimator_mask = torch.ones(velocity.shape[0], 1, dtype=torch.bool, device=velocity.device)
+            elif use_estimator_mask.dim() == 1:
+                use_estimator_mask = use_estimator_mask.unsqueeze(-1)
+            velocity = torch.where(use_estimator_mask.to(torch.bool), velocity, privileged_velocity)
+        self._last_cenet_output = cenet_output
+        self._last_actor_input = {"current_obs": current_obs, "velocity": velocity, "context": cenet_output.context}
+        return self._actor_core(current_obs, velocity, cenet_output.context)
+
+    def cenet_loss(
+        self,
+        obs: TensorDict,
+        target_velocity: torch.Tensor,
+        beta: float = 1.0,
+        next_obs: TensorDict | None = None,
+        reconstruction_mask: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        history = self.reorder_history(self.get_actor_history(obs))
+        history = self.actor_obs_normalizer(history)
+        current_obs = self.get_current_actor_obs(obs, history)
+        output = self.cenet(history, current_obs)
+        if next_obs is None:
+            target_next = self.get_next_obs_target_from_history(history)
+        else:
+            next_history = self.reorder_history(self.get_actor_history(next_obs))
+            next_history = self.actor_obs_normalizer(next_history)
+            target_next = self.get_current_actor_obs(next_obs, next_history)
+        return self.cenet.loss(output, target_velocity, target_next, beta=beta, reconstruction_mask=reconstruction_mask)
+
+    def get_actor_history(self, obs: TensorDict) -> torch.Tensor:
+        return obs[self.history_obs_group]
+
+    def get_current_actor_obs(self, obs: TensorDict, history: torch.Tensor | None = None) -> torch.Tensor:
+        if self.current_obs_group is not None:
+            return obs[self.current_obs_group]
+        if history is None:
+            history = self.get_actor_history(obs)
+        return history[:, -self.current_obs_dim :]
+
+    def reorder_history(self, history: torch.Tensor) -> torch.Tensor:
+        """Convert IsaacLab term-major flattened history into frame-major history."""
+        return reorder_term_major_history(history, self.history_length, self.current_obs_dim, self.actor_obs_term_dims)
+
+    def get_next_obs_target_from_history(self, history: torch.Tensor) -> torch.Tensor:
+        return history[:, -self.current_obs_dim :]
+
+    def get_critic_obs(self, obs: TensorDict) -> torch.Tensor:
+        obs_list = [obs[obs_group] for obs_group in self.obs_groups["critic"]]
+        return torch.cat(obs_list, dim=-1)
+
+    def get_critic_velocity_target(self, obs: TensorDict) -> torch.Tensor:
+        critic_obs = self.get_critic_obs(obs)
+        if self.critic_velocity_slice is None:
+            start = self.current_obs_dim
+            stop = start + self.velocity_dim
+        else:
+            start, stop = self.critic_velocity_slice
+        target = critic_obs[:, start:stop]
+        if target.shape[-1] != self.velocity_dim:
+            raise ValueError(
+                f"critic velocity slice [{start}:{stop}] produced dim {target.shape[-1]}, expected {self.velocity_dim}"
+            )
+        return target
+
+    def get_actions_log_prob(self, actions: torch.Tensor) -> torch.Tensor:
+        return self.distribution.log_prob(actions).sum(dim=-1)
+
+    def update_normalization(self, obs: TensorDict) -> None:
+        if self.actor_obs_normalization:
+            self.actor_obs_normalizer.update(self.reorder_history(self.get_actor_history(obs)))
+        if self.critic_obs_normalization:
+            self.critic_obs_normalizer.update(self.get_critic_obs(obs))
+
+    def _update_distribution(self, mean: torch.Tensor) -> None:
+        if self.noise_std_type == "scalar":
+            std = self.std.expand_as(mean)
+        elif self.noise_std_type == "log":
+            std = torch.exp(self.log_std).expand_as(mean)
+        else:
+            raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
+        self.distribution = Normal(mean, std)
+
+    def load_state_dict(self, state_dict: dict, strict: bool = True) -> bool:
+        super().load_state_dict(state_dict, strict=strict)
+        return True

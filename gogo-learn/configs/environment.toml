@@ -1,0 +1,22 @@
+[isaac_sim]
+path = "/home/cb/isaac-sim-standalone-5.1.0-linux-x86_64"
+version = "5.1.0-rc.19+release.26219.9c81211b.gl"
+python = "/home/cb/isaac-sim-standalone-5.1.0-linux-x86_64/python.sh"
+
+[isaac_lab]
+path = "/home/cb/IsaacLab"
+target_ref = "v2.3.2"
+reason = "IsaacLab v2.3.x is the compatible line for Isaac Sim 5.1."
+
+[robot_assets]
+a1_urdf = "/home/cb/urdf/unitree_ros/robots/a1_description/urdf/a1.urdf"
+
+[esp32s3]
+port = "/dev/ttyACM0"
+usb_id = "303a:1001"
+description = "Espressif USB JTAG/serial debug unit"
+
+[gpu]
+name = "NVIDIA GeForce RTX 5070"
+driver = "580.126.09"
+cuda_runtime = "13.0"

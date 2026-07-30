@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ISAACLAB = Path(__file__).resolve().parents[2] / "IsaacLab"
+RSL_RL_SCRIPT_DIR = ISAACLAB / "scripts/reinforcement_learning/rsl_rl"
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(RSL_RL_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(RSL_RL_SCRIPT_DIR))
+
+from isaaclab.app import AppLauncher
+
+import cli_args
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Evaluate DreamWaQ command tracking without rendering.")
+    parser.add_argument("--task", default="Gogo-A1-DreamWaQ-Warmup-Play-v0")
+    parser.add_argument("--num_envs", type=int, default=16)
+    parser.add_argument("--steps", type=int, default=600)
+    parser.add_argument("--seed", type=int, default=None, help="Seed environment and terrain generation for repeatable evals.")
+    parser.add_argument("--command_x", type=float, default=0.35)
+    parser.add_argument("--command_y", type=float, default=0.0)
+    parser.add_argument("--command_yaw", type=float, default=0.0)
+    parser.add_argument("--terrain_rows", type=int, default=None)
+    parser.add_argument("--terrain_cols", type=int, default=None)
+    parser.add_argument("--terrain_difficulty_min", type=float, default=None)
+    parser.add_argument("--terrain_difficulty_max", type=float, default=None)
+    parser.add_argument(
+        "--terrain_types",
+        default=None,
+        help="Comma-separated sub-terrain names to keep for terrain-type ablations.",
+    )
+    parser.add_argument(
+        "--disable_actuator_gains",
+        action="store_true",
+        help="Disable startup actuator gain randomization for dynamics ablations.",
+    )
+    parser.add_argument(
+        "--nominal_dynamics",
+        action="store_true",
+        help="Use nominal actuator gains, friction, restitution, and base mass for dynamics ablations.",
+    )
+    parser.add_argument(
+        "--privileged_velocity",
+        action="store_true",
+        help="Bypass CENet velocity with privileged body velocity to diagnose AdaBoot/CENet mismatch.",
+    )
+    parser.add_argument(
+        "--sample_actions",
+        action="store_true",
+        help="Sample from the policy distribution instead of using deterministic inference.",
+    )
+    parser.add_argument(
+        "--clip_policy_actions",
+        type=float,
+        default=None,
+        help="Clamp policy outputs to +/- this value for action-saturation diagnostics only.",
+    )
+    parser.add_argument(
+        "--report_failures",
+        action="store_true",
+        help="Print per-env terrain metadata for environments that terminate during the rollout.",
+    )
+    parser.add_argument(
+        "--max_failure_reports",
+        type=int,
+        default=16,
+        help="Maximum number of per-env failures to print when --report_failures is set.",
+    )
+    parser.add_argument(
+        "--diagnose_foot_clearance",
+        action="store_true",
+        help="Report raw DreamWaQ Table-I foot-clearance statistics using the height scanner.",
+    )
+    parser.add_argument(
+        "--desired_foot_clearance",
+        type=float,
+        default=0.08,
+        help="Desired terrain-relative foot clearance used for --diagnose_foot_clearance.",
+    )
+    parser.add_argument(
+        "--diagnose_base_height",
+        action="store_true",
+        help="Report terrain-relative base-height statistics using the height scanner.",
+    )
+    parser.add_argument(
+        "--diagnose_joint_limits",
+        action="store_true",
+        help="Report soft joint-position limit violation using the DreamWaQ/IsaacLab dof_pos_limits formula.",
+    )
+    parser.add_argument(
+        "--base_height_reference_targets",
+        default="0.25,0.30,0.36",
+        help="Comma-separated reference targets for --diagnose_base_height MSE checks.",
+    )
+    cli_args.add_rsl_rl_args(parser)
+    AppLauncher.add_app_launcher_args(parser)
+    args = parser.parse_args()
+
+    app_launcher = AppLauncher(args)
+    simulation_app = app_launcher.app
+    env = None
+
+    try:
+        import gymnasium as gym
+        import torch
+        import isaaclab.utils.math as math_utils
+        from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
+        from isaaclab_tasks.utils import parse_env_cfg
+        from rsl_rl.runners import OnPolicyRunner
+
+        import isaaclab_ext.a1_locomotion  # noqa: F401
+
+        if not args.checkpoint:
+            raise ValueError("--checkpoint is required")
+
+        env_cfg = parse_env_cfg(args.task, device=args.device, num_envs=args.num_envs)
+        if args.seed is not None:
+            env_cfg.seed = args.seed
+        terrain_generator = getattr(env_cfg.scene.terrain, "terrain_generator", None)
+        if terrain_generator is not None:
+            if args.terrain_rows is not None:
+                terrain_generator.num_rows = args.terrain_rows
+            if args.terrain_cols is not None:
+                terrain_generator.num_cols = args.terrain_cols
+            difficulty_args = (args.terrain_difficulty_min, args.terrain_difficulty_max)
+            if any(value is not None for value in difficulty_args):
+                if any(value is None for value in difficulty_args):
+                    raise ValueError("--terrain_difficulty_min and --terrain_difficulty_max must be set together")
+                terrain_generator.difficulty_range = (args.terrain_difficulty_min, args.terrain_difficulty_max)
+            if args.terrain_types:
+                requested_terrains = [name.strip() for name in args.terrain_types.split(",") if name.strip()]
+                missing_terrains = [name for name in requested_terrains if name not in terrain_generator.sub_terrains]
+                if missing_terrains:
+                    raise ValueError(f"Unknown terrain types: {missing_terrains}")
+                terrain_generator.sub_terrains = {
+                    name: terrain_generator.sub_terrains[name] for name in requested_terrains
+                }
+
+        events_cfg = getattr(env_cfg, "events", None)
+        if events_cfg is not None and (args.disable_actuator_gains or args.nominal_dynamics):
+            if hasattr(events_cfg, "actuator_gains"):
+                events_cfg.actuator_gains = None
+        if events_cfg is not None and args.nominal_dynamics:
+            if getattr(events_cfg, "add_base_mass", None) is not None:
+                events_cfg.add_base_mass.params["mass_distribution_params"] = (0.0, 0.0)
+            if getattr(events_cfg, "physics_material", None) is not None:
+                events_cfg.physics_material.params["static_friction_range"] = (1.0, 1.0)
+                events_cfg.physics_material.params["dynamic_friction_range"] = (1.0, 1.0)
+                events_cfg.physics_material.params["restitution_range"] = (0.0, 0.0)
+        agent_cfg = cli_args.parse_rsl_rl_cfg(args.task, args)
+        env = gym.make(args.task, cfg=env_cfg)
+        env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+
+        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        runner.load(args.checkpoint)
+        policy = runner.get_inference_policy(device=env.unwrapped.device)
+        policy_nn = runner.alg.policy
+
+        base_env = env.unwrapped
+        robot = base_env.scene["robot"]
+        command = base_env.command_manager.get_command("base_velocity")
+        fixed_command = torch.tensor(
+            [args.command_x, args.command_y, args.command_yaw],
+            dtype=command.dtype,
+            device=command.device,
+        )
+
+        command[:] = fixed_command
+        start_pos = robot.data.root_pos_w[:, :2].clone()
+        velocity_samples = []
+        command_samples = []
+        action_samples = []
+        reward_samples = []
+        foot_clearance_samples = []
+        foot_height_error_samples = []
+        foot_speed_xy_samples = []
+        low_clearance_fraction_samples = []
+        base_height_samples = []
+        joint_limit_sum_samples = []
+        joint_limit_max_samples = []
+        done_count = torch.zeros(base_env.num_envs, dtype=torch.int64, device=base_env.device)
+        first_done_step = torch.full((base_env.num_envs,), -1, dtype=torch.int64, device=base_env.device)
+        first_done_level = torch.full((base_env.num_envs,), -1, dtype=torch.int64, device=base_env.device)
+        first_done_type = torch.full((base_env.num_envs,), -1, dtype=torch.int64, device=base_env.device)
+        first_done_local_pos = torch.zeros((base_env.num_envs, 3), dtype=torch.float32, device=base_env.device)
+        first_done_rpy = torch.zeros((base_env.num_envs, 3), dtype=torch.float32, device=base_env.device)
+        first_done_foot_clearance = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        first_done_foot_height_error = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        first_done_low_clearance_fraction = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        first_done_base_height = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        first_done_joint_limit_sum = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        first_done_joint_limit_max = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
+        terrain = base_env.scene["terrain"]
+
+        foot_body_ids = None
+        height_scanner = None
+        if args.diagnose_foot_clearance or args.diagnose_base_height:
+            height_scanner = base_env.scene["height_scanner"]
+        if args.diagnose_foot_clearance:
+            foot_body_ids, _ = robot.find_bodies(["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True)
+
+        def foot_clearance_stats() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+            if foot_body_ids is None or height_scanner is None:
+                zeros = torch.zeros(base_env.num_envs, dtype=torch.float32, device=base_env.device)
+                return zeros, zeros, zeros, zeros
+            foot_pos_w = robot.data.body_pos_w[:, foot_body_ids, :]
+            foot_vel_w = robot.data.body_lin_vel_w[:, foot_body_ids, :]
+            ray_hits_w = height_scanner.data.ray_hits_w
+            foot_xy = foot_pos_w[..., :2]
+            ray_xy = ray_hits_w[..., :2]
+            nearest_ray_ids = torch.argmin(
+                torch.sum(torch.square(foot_xy.unsqueeze(2) - ray_xy.unsqueeze(1)), dim=-1),
+                dim=-1,
+            )
+            ray_z = ray_hits_w[..., 2].unsqueeze(1).expand(-1, foot_pos_w.shape[1], -1)
+            terrain_z = torch.gather(ray_z, dim=2, index=nearest_ray_ids.unsqueeze(-1)).squeeze(-1)
+            clearance = foot_pos_w[..., 2] - terrain_z
+            height_error = torch.square(float(args.desired_foot_clearance) - foot_pos_w[..., 2] + terrain_z)
+            speed_xy = torch.linalg.norm(foot_vel_w[..., :2], dim=-1)
+            table_i_penalty = torch.sum(height_error * speed_xy, dim=1)
+            mean_height_error = torch.mean(height_error, dim=1)
+            mean_speed_xy = torch.mean(speed_xy, dim=1)
+            low_clearance_fraction = torch.mean(
+                (clearance < float(args.desired_foot_clearance)).to(torch.float32),
+                dim=1,
+            )
+            return table_i_penalty, mean_height_error, mean_speed_xy, low_clearance_fraction
+
+        def base_height_relative() -> torch.Tensor:
+            if height_scanner is None:
+                return torch.zeros(base_env.num_envs, dtype=torch.float32, device=base_env.device)
+            mean_terrain_height = torch.mean(height_scanner.data.ray_hits_w[..., 2], dim=1)
+            return robot.data.root_pos_w[:, 2] - mean_terrain_height
+
+        def joint_limit_violation_stats() -> tuple[torch.Tensor, torch.Tensor]:
+            lower_limits = robot.data.soft_joint_pos_limits[:, :, 0]
+            upper_limits = robot.data.soft_joint_pos_limits[:, :, 1]
+            joint_pos = robot.data.joint_pos
+            violation = torch.clamp(lower_limits - joint_pos, min=0.0) + torch.clamp(joint_pos - upper_limits, min=0.0)
+            return torch.sum(violation, dim=1), torch.max(violation, dim=1).values
+
+        base_height_reference_targets = []
+        if args.diagnose_base_height:
+            try:
+                base_height_reference_targets = [
+                    float(value.strip()) for value in args.base_height_reference_targets.split(",") if value.strip()
+                ]
+            except ValueError as exc:
+                raise ValueError("--base_height_reference_targets must be a comma-separated float list") from exc
+
+        with torch.inference_mode():
+            for step in range(args.steps):
+                command[:] = fixed_command
+                obs = env.get_observations().to(agent_cfg.device)
+                command_samples.append(command[:, :3].detach().clone())
+                pre_step_local_pos = robot.data.root_pos_w - base_env.scene.env_origins
+                pre_step_roll, pre_step_pitch, pre_step_yaw = math_utils.euler_xyz_from_quat(robot.data.root_quat_w)
+                pre_step_rpy = torch.stack((pre_step_roll, pre_step_pitch, pre_step_yaw), dim=-1)
+                pre_step_levels = getattr(terrain, "terrain_levels", None)
+                pre_step_types = getattr(terrain, "terrain_types", None)
+                (
+                    pre_step_foot_clearance_penalty,
+                    pre_step_foot_height_error,
+                    _pre_step_foot_speed_xy,
+                    pre_step_low_clearance_fraction,
+                ) = foot_clearance_stats()
+                pre_step_base_height = base_height_relative()
+                pre_step_joint_limit_sum, pre_step_joint_limit_max = joint_limit_violation_stats()
+                if args.sample_actions:
+                    actions = policy_nn.act(obs)
+                elif args.privileged_velocity:
+                    privileged_velocity = robot.data.root_lin_vel_b[:, :3].to(agent_cfg.device)
+                    use_estimator_mask = torch.zeros(
+                        privileged_velocity.shape[0],
+                        1,
+                        dtype=torch.bool,
+                        device=privileged_velocity.device,
+                    )
+                    actions = policy_nn.compute_action_mean(
+                        obs,
+                        deterministic_cenet=True,
+                        privileged_velocity=privileged_velocity,
+                        use_estimator_mask=use_estimator_mask,
+                    )
+                else:
+                    actions = policy(obs)
+                if args.clip_policy_actions is not None:
+                    actions = torch.clamp(actions, -float(args.clip_policy_actions), float(args.clip_policy_actions))
+                _, rewards, dones, _ = env.step(actions.to(env.device))
+                done_flat = dones.to(dtype=torch.bool).flatten()
+                command[:] = fixed_command
+                policy_nn.reset(done_flat)
+                velocity_samples.append(robot.data.root_lin_vel_b[:, :3].detach().clone())
+                action_samples.append(actions.detach().clone())
+                reward_samples.append(rewards.detach().clone())
+                if args.diagnose_foot_clearance:
+                    (
+                        foot_clearance_penalty,
+                        foot_height_error,
+                        foot_speed_xy,
+                        low_clearance_fraction,
+                    ) = foot_clearance_stats()
+                    foot_clearance_samples.append(foot_clearance_penalty.detach().clone())
+                    foot_height_error_samples.append(foot_height_error.detach().clone())
+                    foot_speed_xy_samples.append(foot_speed_xy.detach().clone())
+                    low_clearance_fraction_samples.append(low_clearance_fraction.detach().clone())
+                if args.diagnose_base_height:
+                    base_height_samples.append(base_height_relative().detach().clone())
+                if args.diagnose_joint_limits:
+                    joint_limit_sum, joint_limit_max = joint_limit_violation_stats()
+                    joint_limit_sum_samples.append(joint_limit_sum.detach().clone())
+                    joint_limit_max_samples.append(joint_limit_max.detach().clone())
+                first_done_mask = done_flat & (first_done_step < 0)
+                first_done_env_ids = torch.nonzero(first_done_mask, as_tuple=False).flatten()
+                if first_done_env_ids.numel() > 0:
+                    first_done_step[first_done_env_ids] = step + 1
+                    if pre_step_levels is not None:
+                        first_done_level[first_done_env_ids] = pre_step_levels[first_done_env_ids].to(dtype=torch.int64)
+                    if pre_step_types is not None:
+                        first_done_type[first_done_env_ids] = pre_step_types[first_done_env_ids].to(dtype=torch.int64)
+                    first_done_local_pos[first_done_env_ids] = pre_step_local_pos[first_done_env_ids]
+                    first_done_rpy[first_done_env_ids] = pre_step_rpy[first_done_env_ids]
+                    first_done_foot_clearance[first_done_env_ids] = pre_step_foot_clearance_penalty[first_done_env_ids]
+                    first_done_foot_height_error[first_done_env_ids] = pre_step_foot_height_error[first_done_env_ids]
+                    first_done_low_clearance_fraction[first_done_env_ids] = pre_step_low_clearance_fraction[
+                        first_done_env_ids
+                    ]
+                    first_done_base_height[first_done_env_ids] = pre_step_base_height[first_done_env_ids]
+                    first_done_joint_limit_sum[first_done_env_ids] = pre_step_joint_limit_sum[first_done_env_ids]
+                    first_done_joint_limit_max[first_done_env_ids] = pre_step_joint_limit_max[first_done_env_ids]
+                done_count += done_flat.to(dtype=torch.int64)
+
+        velocities = torch.stack(velocity_samples)
+        commands = torch.stack(command_samples)
+        actions = torch.stack(action_samples)
+        rewards = torch.stack(reward_samples)
+        displacement = robot.data.root_pos_w[:, :2] - start_pos
+        episode_seconds = args.steps * base_env.step_dt
+
+        def mean_std(values: torch.Tensor) -> tuple[float, float]:
+            return float(values.mean().item()), float(values.std(unbiased=False).item())
+
+        vx_mean, vx_std = mean_std(velocities[:, :, 0])
+        vy_mean, vy_std = mean_std(velocities[:, :, 1])
+        wz_mean, wz_std = mean_std(velocities[:, :, 2])
+        cmd_x_mean, cmd_x_std = mean_std(commands[:, :, 0])
+        reward_mean, reward_std = mean_std(rewards)
+        action_abs_mean, action_abs_std = mean_std(torch.abs(actions))
+        foot_diagnostics = {}
+        base_height_diagnostics = {}
+        joint_limit_diagnostics = {}
+        if args.diagnose_foot_clearance and foot_clearance_samples:
+            foot_clearance_values = torch.stack(foot_clearance_samples)
+            foot_height_error_values = torch.stack(foot_height_error_samples)
+            foot_speed_xy_values = torch.stack(foot_speed_xy_samples)
+            low_clearance_values = torch.stack(low_clearance_fraction_samples)
+            foot_clearance_mean, foot_clearance_std = mean_std(foot_clearance_values)
+            foot_height_error_mean, foot_height_error_std = mean_std(foot_height_error_values)
+            foot_speed_xy_mean, foot_speed_xy_std = mean_std(foot_speed_xy_values)
+            low_clearance_mean, low_clearance_std = mean_std(low_clearance_values)
+            foot_diagnostics = {
+                "foot_clearance_table_i_penalty_mean": round(foot_clearance_mean, 8),
+                "foot_clearance_table_i_penalty_std": round(foot_clearance_std, 8),
+                "foot_clearance_table_i_penalty_max": round(float(foot_clearance_values.max().item()), 8),
+                "foot_height_error_mean": round(foot_height_error_mean, 8),
+                "foot_height_error_std": round(foot_height_error_std, 8),
+                "foot_speed_xy_mean": round(foot_speed_xy_mean, 6),
+                "foot_speed_xy_std": round(foot_speed_xy_std, 6),
+                "low_clearance_fraction_mean": round(low_clearance_mean, 6),
+                "low_clearance_fraction_std": round(low_clearance_std, 6),
+            }
+        if args.diagnose_base_height and base_height_samples:
+            base_height_values = torch.stack(base_height_samples)
+            base_height_mean, base_height_std = mean_std(base_height_values)
+            reward_cfg = getattr(env_cfg.rewards, "base_height_l2", None)
+            reward_target = None
+            if reward_cfg is not None:
+                reward_target = reward_cfg.params.get("target_height")
+            mse_to_refs = {}
+            abs_error_to_refs = {}
+            for target in base_height_reference_targets:
+                target_values = base_height_values - target
+                target_key = f"{target:.3f}"
+                mse_to_refs[target_key] = round(float(torch.mean(torch.square(target_values)).item()), 8)
+                abs_error_to_refs[target_key] = round(float(torch.mean(torch.abs(target_values)).item()), 6)
+            base_height_diagnostics = {
+                "base_height_reward_target": reward_target,
+                "base_height_relative_mean": round(base_height_mean, 6),
+                "base_height_relative_std": round(base_height_std, 6),
+                "base_height_relative_min": round(float(base_height_values.min().item()), 6),
+                "base_height_relative_max": round(float(base_height_values.max().item()), 6),
+                "base_height_mse_to_refs": mse_to_refs,
+                "base_height_abs_error_to_refs": abs_error_to_refs,
+            }
+        if args.diagnose_joint_limits and joint_limit_sum_samples:
+            joint_limit_sum_values = torch.stack(joint_limit_sum_samples)
+            joint_limit_max_values = torch.stack(joint_limit_max_samples)
+            joint_limit_sum_mean, joint_limit_sum_std = mean_std(joint_limit_sum_values)
+            joint_limit_max_mean, joint_limit_max_std = mean_std(joint_limit_max_values)
+            joint_limit_diagnostics = {
+                "joint_limit_violation_sum_mean": round(joint_limit_sum_mean, 8),
+                "joint_limit_violation_sum_std": round(joint_limit_sum_std, 8),
+                "joint_limit_violation_sum_max": round(float(joint_limit_sum_values.max().item()), 8),
+                "joint_limit_violation_max_joint_mean": round(joint_limit_max_mean, 8),
+                "joint_limit_violation_max_joint_std": round(joint_limit_max_std, 8),
+                "joint_limit_violation_max_joint_max": round(float(joint_limit_max_values.max().item()), 8),
+                "joint_limit_violation_fraction_any": round(
+                    float(torch.mean((joint_limit_sum_values > 0.0).to(torch.float32)).item()),
+                    6,
+                ),
+            }
+        dx_mean, dx_std = mean_std(displacement[:, 0])
+        dy_mean, dy_std = mean_std(displacement[:, 1])
+        done_rate = float(done_count.sum().item()) / float(args.steps * base_env.num_envs)
+        envs_with_done = int((done_count > 0).sum().item())
+        done_by_level = {}
+        done_by_type = {}
+        done_envs = done_count > 0
+        done_with_level = done_envs & (first_done_level >= 0)
+        done_with_type = done_envs & (first_done_type >= 0)
+        for level in torch.unique(first_done_level[done_with_level]).tolist():
+            mask = done_with_level & (first_done_level == int(level))
+            done_by_level[int(level)] = int(mask.sum().item())
+        for terrain_type in torch.unique(first_done_type[done_with_type]).tolist():
+            mask = done_with_type & (first_done_type == int(terrain_type))
+            done_by_type[int(terrain_type)] = int(mask.sum().item())
+
+        print(
+            {
+                "task": args.task,
+                "checkpoint": args.checkpoint,
+                "num_envs": args.num_envs,
+                "steps": args.steps,
+                "seed": args.seed,
+                "seconds": round(episode_seconds, 3),
+                "command_x_mean": round(cmd_x_mean, 4),
+                "command_x_std": round(cmd_x_std, 4),
+                "privileged_velocity": bool(args.privileged_velocity),
+                "sample_actions": bool(args.sample_actions),
+                "clip_policy_actions": args.clip_policy_actions,
+                "terrain_rows": getattr(terrain_generator, "num_rows", None),
+                "terrain_cols": getattr(terrain_generator, "num_cols", None),
+                "terrain_difficulty_range": getattr(terrain_generator, "difficulty_range", None),
+                "terrain_types": list(getattr(terrain_generator, "sub_terrains", {}).keys()),
+                "nominal_dynamics": bool(args.nominal_dynamics),
+                "disable_actuator_gains": bool(args.disable_actuator_gains),
+                "base_vx_mean": round(vx_mean, 4),
+                "base_vx_std": round(vx_std, 4),
+                "base_vy_mean": round(vy_mean, 4),
+                "base_vy_std": round(vy_std, 4),
+                "base_wz_mean": round(wz_mean, 4),
+                "base_wz_std": round(wz_std, 4),
+                "final_dx_mean": round(dx_mean, 4),
+                "final_dx_std": round(dx_std, 4),
+                "final_dy_mean": round(dy_mean, 4),
+                "final_dy_std": round(dy_std, 4),
+                "reward_mean": round(reward_mean, 4),
+                "reward_std": round(reward_std, 4),
+                "action_abs_mean": round(action_abs_mean, 4),
+                "action_abs_std": round(action_abs_std, 4),
+                "done_rate_per_step_env": round(done_rate, 6),
+                "envs_with_done": envs_with_done,
+                "done_by_terrain_level": done_by_level,
+                "done_by_terrain_type": done_by_type,
+                "done_with_first_metadata": int(done_with_level.sum().item()),
+                "done_missing_first_metadata": int((done_envs & (first_done_step < 0)).sum().item()),
+                **foot_diagnostics,
+                **base_height_diagnostics,
+                **joint_limit_diagnostics,
+            },
+            flush=True,
+        )
+        if args.report_failures and envs_with_done:
+            failure_envs = torch.nonzero(done_count > 0, as_tuple=False).flatten()
+            failure_rows = []
+            terrain_size = getattr(terrain_generator, "size", None)
+            half_size_x = float(terrain_size[0]) * 0.5 if terrain_size is not None else None
+            half_size_y = float(terrain_size[1]) * 0.5 if terrain_size is not None else None
+            for env_id_tensor in failure_envs[: args.max_failure_reports]:
+                env_id = int(env_id_tensor.item())
+                final_local_pos = robot.data.root_pos_w[env_id] - base_env.scene.env_origins[env_id]
+                first_local_x = float(first_done_local_pos[env_id, 0].item())
+                first_local_y = float(first_done_local_pos[env_id, 1].item())
+                edge_margin_x = half_size_x - abs(first_local_x) if half_size_x is not None else None
+                edge_margin_y = half_size_y - abs(first_local_y) if half_size_y is not None else None
+                failure_rows.append(
+                    {
+                        "env": env_id,
+                        "done_count": int(done_count[env_id].item()),
+                        "first_done_step": int(first_done_step[env_id].item()),
+                        "first_done_level": int(first_done_level[env_id].item()),
+                        "first_done_type": int(first_done_type[env_id].item()),
+                        "first_done_local_x": round(first_local_x, 4),
+                        "first_done_local_y": round(first_local_y, 4),
+                        "first_done_local_z": round(float(first_done_local_pos[env_id, 2].item()), 4),
+                        "first_done_edge_margin_x": None if edge_margin_x is None else round(edge_margin_x, 4),
+                        "first_done_edge_margin_y": None if edge_margin_y is None else round(edge_margin_y, 4),
+                        "first_done_roll": round(float(first_done_rpy[env_id, 0].item()), 4),
+                        "first_done_pitch": round(float(first_done_rpy[env_id, 1].item()), 4),
+                        "first_done_yaw": round(float(first_done_rpy[env_id, 2].item()), 4),
+                        "first_done_foot_clearance_penalty": round(
+                            float(first_done_foot_clearance[env_id].item()), 8
+                        ),
+                        "first_done_foot_height_error": round(
+                            float(first_done_foot_height_error[env_id].item()), 8
+                        ),
+                        "first_done_low_clearance_fraction": round(
+                            float(first_done_low_clearance_fraction[env_id].item()), 4
+                        ),
+                        "first_done_base_height_relative": round(
+                            float(first_done_base_height[env_id].item()), 6
+                        ),
+                        "first_done_joint_limit_violation_sum": round(
+                            float(first_done_joint_limit_sum[env_id].item()), 8
+                        ),
+                        "first_done_joint_limit_violation_max": round(
+                            float(first_done_joint_limit_max[env_id].item()), 8
+                        ),
+                        "final_local_x": round(float(final_local_pos[0].item()), 4),
+                        "final_local_y": round(float(final_local_pos[1].item()), 4),
+                        "final_local_z": round(float(final_local_pos[2].item()), 4),
+                    }
+                )
+            print({"failure_reports": failure_rows}, flush=True)
+    finally:
+        if env is not None:
+            env.close()
+        simulation_app.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

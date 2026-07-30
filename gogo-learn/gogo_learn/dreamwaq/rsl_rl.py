@@ -1,0 +1,352 @@
+from __future__ import annotations
+
+from collections import deque
+from typing import Any
+
+import torch
+import torch.nn as nn
+
+try:
+    from rsl_rl.algorithms import PPO
+except ModuleNotFoundError as exc:  # pragma: no cover - only available in IsaacLab runtime.
+    raise ModuleNotFoundError("DreamWaQPPO must be imported inside the IsaacLab/RSL-RL Python environment") from exc
+
+from .model import DreamWaQActorCritic, adaboot_probability
+from .storage import DreamWaQRolloutStorage
+
+
+class DreamWaQPPO(PPO):
+    """PPO with DreamWaQ CENet auxiliary losses and AdaBoot."""
+
+    policy: DreamWaQActorCritic
+
+    def __init__(
+        self,
+        *args: Any,
+        cenet_estimation_coef: float = 1.0,
+        cenet_reconstruction_coef: float = 1.0,
+        cenet_kl_beta: float = 1.0,
+        cenet_reconstruction_target: str = "next",
+        adaboot: bool = True,
+        adaboot_reward_buffer_size: int = 256,
+        adaboot_min_probability: float = 0.0,
+        adaboot_max_probability: float = 1.0,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.cenet_estimation_coef = float(cenet_estimation_coef)
+        self.cenet_reconstruction_coef = float(cenet_reconstruction_coef)
+        self.cenet_kl_beta = float(cenet_kl_beta)
+        self.cenet_reconstruction_target = str(cenet_reconstruction_target)
+        if self.cenet_reconstruction_target not in {"next", "current"}:
+            raise ValueError(
+                "cenet_reconstruction_target must be 'next' or 'current', "
+                f"got {self.cenet_reconstruction_target!r}"
+            )
+        self.adaboot = bool(adaboot)
+        self.adaboot_min_probability = float(adaboot_min_probability)
+        self.adaboot_max_probability = float(adaboot_max_probability)
+        self._episode_rewards: deque[float] = deque(maxlen=int(adaboot_reward_buffer_size))
+        self._running_episode_reward: torch.Tensor | None = None
+        self.adaboot_probability_value = 0.0
+        self.transition = DreamWaQRolloutStorage.Transition()
+
+    def init_storage(
+        self,
+        training_type: str,
+        num_envs: int,
+        num_transitions_per_env: int,
+        obs,
+        actions_shape: tuple[int] | list[int],
+    ) -> None:
+        self.storage = DreamWaQRolloutStorage(
+            training_type,
+            num_envs,
+            num_transitions_per_env,
+            obs,
+            actions_shape,
+            self.device,
+        )
+
+    def act(self, obs):
+        if self.policy.is_recurrent:
+            self.transition.hidden_states = self.policy.get_hidden_states()
+
+        privileged_velocity = None
+        use_estimator_mask = None
+        if self.adaboot:
+            probability = self._current_adaboot_probability(obs)
+            self.adaboot_probability_value = probability
+            privileged_velocity = self.policy.get_critic_velocity_target(obs)
+            use_estimator_mask = torch.rand(privileged_velocity.shape[0], 1, device=privileged_velocity.device) < probability
+        self.transition.adaboot_use_estimator_mask = (
+            use_estimator_mask.detach() if use_estimator_mask is not None else None
+        )
+
+        self.transition.actions = self.policy.act(
+            obs,
+            privileged_velocity=privileged_velocity,
+            use_estimator_mask=use_estimator_mask,
+        ).detach()
+        self.transition.values = self.policy.evaluate(obs).detach()
+        self.transition.actions_log_prob = self.policy.get_actions_log_prob(self.transition.actions).detach()
+        self.transition.action_mean = self.policy.action_mean.detach()
+        self.transition.action_sigma = self.policy.action_std.detach()
+        self.transition.observations = obs
+        return self.transition.actions
+
+    def process_env_step(self, obs, rewards, dones, extras):
+        self._record_episode_rewards(rewards, dones)
+        self.transition.next_observations = obs
+        super().process_env_step(obs, rewards, dones, extras)
+
+    def update(self) -> dict[str, float]:
+        mean_value_loss = 0.0
+        mean_surrogate_loss = 0.0
+        mean_entropy = 0.0
+        mean_cenet_estimation_loss = 0.0
+        mean_cenet_reconstruction_loss = 0.0
+        mean_cenet_kl_loss = 0.0
+        mean_cenet_loss = 0.0
+        mean_rnd_loss = 0.0 if self.rnd else None
+        mean_symmetry_loss = 0.0 if self.symmetry else None
+
+        if self.policy.is_recurrent:
+            raise ValueError("DreamWaQPPO currently supports feed-forward DreamWaQActorCritic only.")
+        generator = self.storage.mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
+
+        for (
+            obs_batch,
+            next_obs_batch,
+            actions_batch,
+            target_values_batch,
+            advantages_batch,
+            returns_batch,
+            old_actions_log_prob_batch,
+            old_mu_batch,
+            old_sigma_batch,
+            next_observation_mask_batch,
+            adaboot_use_estimator_mask_batch,
+            hidden_states_batch,
+            masks_batch,
+        ) in generator:
+            num_aug = 1
+            original_batch_size = obs_batch.batch_size[0]
+
+            if self.normalize_advantage_per_mini_batch:
+                with torch.no_grad():
+                    advantages_batch = (advantages_batch - advantages_batch.mean()) / (advantages_batch.std() + 1.0e-8)
+
+            if self.symmetry and self.symmetry["use_data_augmentation"]:
+                data_augmentation_func = self.symmetry["data_augmentation_func"]
+                obs_batch, actions_batch = data_augmentation_func(
+                    obs=obs_batch,
+                    actions=actions_batch,
+                    env=self.symmetry["_env"],
+                )
+                num_aug = int(obs_batch.batch_size[0] / original_batch_size)
+                old_actions_log_prob_batch = old_actions_log_prob_batch.repeat(num_aug, 1)
+                target_values_batch = target_values_batch.repeat(num_aug, 1)
+                advantages_batch = advantages_batch.repeat(num_aug, 1)
+                returns_batch = returns_batch.repeat(num_aug, 1)
+
+            privileged_velocity = None
+            use_estimator_mask = None
+            if self.adaboot:
+                privileged_velocity = self.policy.get_critic_velocity_target(obs_batch)
+                use_estimator_mask = adaboot_use_estimator_mask_batch
+
+            self.policy.act(
+                obs_batch,
+                masks=masks_batch,
+                hidden_state=hidden_states_batch[0],
+                privileged_velocity=privileged_velocity,
+                use_estimator_mask=use_estimator_mask,
+            )
+            actions_log_prob_batch = self.policy.get_actions_log_prob(actions_batch)
+            value_batch = self.policy.evaluate(obs_batch, masks=masks_batch, hidden_state=hidden_states_batch[1])
+            mu_batch = self.policy.action_mean[:original_batch_size]
+            sigma_batch = self.policy.action_std[:original_batch_size]
+            entropy_batch = self.policy.entropy[:original_batch_size]
+
+            if self.desired_kl is not None and self.schedule == "adaptive":
+                self._adapt_learning_rate(sigma_batch, old_sigma_batch, old_mu_batch, mu_batch)
+
+            ratio = torch.exp(actions_log_prob_batch - torch.squeeze(old_actions_log_prob_batch))
+            surrogate = -torch.squeeze(advantages_batch) * ratio
+            surrogate_clipped = -torch.squeeze(advantages_batch) * torch.clamp(
+                ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
+            )
+            surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
+
+            if self.use_clipped_value_loss:
+                value_clipped = target_values_batch + (value_batch - target_values_batch).clamp(
+                    -self.clip_param, self.clip_param
+                )
+                value_losses = (value_batch - returns_batch).pow(2)
+                value_losses_clipped = (value_clipped - returns_batch).pow(2)
+                value_loss = torch.max(value_losses, value_losses_clipped).mean()
+            else:
+                value_loss = (returns_batch - value_batch).pow(2).mean()
+
+            loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
+
+            target_velocity = self.policy.get_critic_velocity_target(obs_batch)
+            if self.cenet_reconstruction_target == "next":
+                reconstruction_next_obs = next_obs_batch
+                reconstruction_mask = next_observation_mask_batch
+            else:
+                reconstruction_next_obs = None
+                reconstruction_mask = None
+            cenet_losses = self.policy.cenet_loss(
+                obs_batch,
+                target_velocity,
+                beta=self.cenet_kl_beta,
+                next_obs=reconstruction_next_obs,
+                reconstruction_mask=reconstruction_mask,
+            )
+            weighted_cenet_loss = (
+                self.cenet_estimation_coef * cenet_losses["estimation"]
+                + self.cenet_reconstruction_coef * cenet_losses["reconstruction"]
+                + self.cenet_kl_beta * cenet_losses["kl"]
+            )
+            loss = loss + weighted_cenet_loss
+
+            symmetry_loss = None
+            if self.symmetry:
+                if not self.symmetry["use_data_augmentation"]:
+                    data_augmentation_func = self.symmetry["data_augmentation_func"]
+                    obs_batch, _ = data_augmentation_func(obs=obs_batch, actions=None, env=self.symmetry["_env"])
+                    num_aug = int(obs_batch.shape[0] / original_batch_size)
+                mean_actions_batch = self.policy.act_inference(obs_batch.detach().clone())
+                action_mean_orig = mean_actions_batch[:original_batch_size]
+                _, actions_mean_symm_batch = data_augmentation_func(
+                    obs=None, actions=action_mean_orig, env=self.symmetry["_env"]
+                )
+                mse_loss = torch.nn.MSELoss()
+                symmetry_loss = mse_loss(
+                    mean_actions_batch[original_batch_size:], actions_mean_symm_batch.detach()[original_batch_size:]
+                )
+                if self.symmetry["use_mirror_loss"]:
+                    loss += self.symmetry["mirror_loss_coeff"] * symmetry_loss
+                else:
+                    symmetry_loss = symmetry_loss.detach()
+
+            rnd_loss = None
+            if self.rnd:
+                with torch.no_grad():
+                    rnd_state_batch = self.rnd.get_rnd_state(obs_batch[:original_batch_size])
+                    rnd_state_batch = self.rnd.state_normalizer(rnd_state_batch)
+                predicted_embedding = self.rnd.predictor(rnd_state_batch)
+                target_embedding = self.rnd.target(rnd_state_batch).detach()
+                rnd_loss = torch.nn.MSELoss()(predicted_embedding, target_embedding)
+
+            self.optimizer.zero_grad()
+            loss.backward()
+            if self.rnd:
+                self.rnd_optimizer.zero_grad()
+                rnd_loss.backward()
+
+            if self.is_multi_gpu:
+                self.reduce_parameters()
+
+            nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+            self.optimizer.step()
+            if self.rnd_optimizer:
+                self.rnd_optimizer.step()
+
+            mean_value_loss += value_loss.item()
+            mean_surrogate_loss += surrogate_loss.item()
+            mean_entropy += entropy_batch.mean().item()
+            mean_cenet_estimation_loss += cenet_losses["estimation"].item()
+            mean_cenet_reconstruction_loss += cenet_losses["reconstruction"].item()
+            mean_cenet_kl_loss += cenet_losses["kl"].item()
+            mean_cenet_loss += weighted_cenet_loss.item()
+            if mean_rnd_loss is not None:
+                mean_rnd_loss += rnd_loss.item()
+            if mean_symmetry_loss is not None:
+                mean_symmetry_loss += symmetry_loss.item()
+
+        num_updates = self.num_learning_epochs * self.num_mini_batches
+        mean_value_loss /= num_updates
+        mean_surrogate_loss /= num_updates
+        mean_entropy /= num_updates
+        mean_cenet_estimation_loss /= num_updates
+        mean_cenet_reconstruction_loss /= num_updates
+        mean_cenet_kl_loss /= num_updates
+        mean_cenet_loss /= num_updates
+        if mean_rnd_loss is not None:
+            mean_rnd_loss /= num_updates
+        if mean_symmetry_loss is not None:
+            mean_symmetry_loss /= num_updates
+
+        self.storage.clear()
+
+        loss_dict = {
+            "value_function": mean_value_loss,
+            "surrogate": mean_surrogate_loss,
+            "entropy": mean_entropy,
+            "cenet": mean_cenet_loss,
+            "cenet_estimation": mean_cenet_estimation_loss,
+            "cenet_reconstruction": mean_cenet_reconstruction_loss,
+            "cenet_kl": mean_cenet_kl_loss,
+            "adaboot_probability": self.adaboot_probability_value,
+        }
+        if self.rnd:
+            loss_dict["rnd"] = mean_rnd_loss
+        if self.symmetry:
+            loss_dict["symmetry"] = mean_symmetry_loss
+        return loss_dict
+
+    def _adapt_learning_rate(
+        self,
+        sigma_batch: torch.Tensor,
+        old_sigma_batch: torch.Tensor,
+        old_mu_batch: torch.Tensor,
+        mu_batch: torch.Tensor,
+    ) -> None:
+        with torch.inference_mode():
+            kl = torch.sum(
+                torch.log(sigma_batch / old_sigma_batch + 1.0e-5)
+                + (torch.square(old_sigma_batch) + torch.square(old_mu_batch - mu_batch))
+                / (2.0 * torch.square(sigma_batch))
+                - 0.5,
+                axis=-1,
+            )
+            kl_mean = torch.mean(kl)
+            if self.is_multi_gpu:
+                torch.distributed.all_reduce(kl_mean, op=torch.distributed.ReduceOp.SUM)
+                kl_mean /= self.gpu_world_size
+            if self.gpu_global_rank == 0:
+                if kl_mean > self.desired_kl * 2.0:
+                    self.learning_rate = max(1.0e-5, self.learning_rate / 1.5)
+                elif kl_mean < self.desired_kl / 2.0 and kl_mean > 0.0:
+                    self.learning_rate = min(1.0e-2, self.learning_rate * 1.5)
+            if self.is_multi_gpu:
+                lr_tensor = torch.tensor(self.learning_rate, device=self.device)
+                torch.distributed.broadcast(lr_tensor, src=0)
+                self.learning_rate = lr_tensor.item()
+            for param_group in self.optimizer.param_groups:
+                param_group["lr"] = self.learning_rate
+
+    def _record_episode_rewards(self, rewards: torch.Tensor, dones: torch.Tensor) -> None:
+        reward_vec = rewards.detach().reshape(-1)
+        done_vec = dones.detach().reshape(-1).to(torch.bool)
+        if self._running_episode_reward is None or self._running_episode_reward.numel() != reward_vec.numel():
+            self._running_episode_reward = torch.zeros_like(reward_vec)
+        self._running_episode_reward += reward_vec
+        if done_vec.any():
+            completed = self._running_episode_reward[done_vec]
+            self._episode_rewards.extend(float(value) for value in completed.detach().cpu())
+            self._running_episode_reward[done_vec] = 0.0
+
+    def _current_adaboot_probability(self, obs) -> float:
+        del obs
+        if not self.adaboot:
+            return 0.0
+        if len(self._episode_rewards) < 2:
+            probability = 0.0
+        else:
+            rewards = torch.tensor(list(self._episode_rewards), device=self.device)
+            probability = float(adaboot_probability(rewards).item())
+        return max(self.adaboot_min_probability, min(self.adaboot_max_probability, probability))

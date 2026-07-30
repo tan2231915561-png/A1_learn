@@ -1,0 +1,16 @@
+core/build/
+sdk/build/
+real/*/build/
+dist/
+build/
+outputs/
+*.o
+*.a
+*.so
+*.dll
+*.exe
+*.pdb
+*.pyc
+__pycache__/
+logs/*
+!logs/.gitkeep

@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import unittest
+
+try:
+    import torch
+    from tensordict import TensorDict
+except ModuleNotFoundError:
+    torch = None
+    TensorDict = None
+
+
+@unittest.skipIf(torch is None or TensorDict is None, "torch/tensordict are not installed in this Python env")
+class DreamWaQModelTest(unittest.TestCase):
+    def test_cenet_shapes_and_loss(self) -> None:
+        from gogo_learn.dreamwaq.model import ContextAidedEstimator
+
+        batch_size = 4
+        obs_dim = 45
+        history_length = 5
+        cenet = ContextAidedEstimator(obs_dim=obs_dim, history_length=history_length, context_dim=16)
+        history = torch.randn(batch_size, history_length * obs_dim)
+        target_velocity = torch.randn(batch_size, 3)
+        target_next_obs = torch.randn(batch_size, obs_dim)
+
+        output = cenet(history)
+        losses = cenet.loss(output, target_velocity, target_next_obs, beta=1.0)
+
+        self.assertEqual(output.velocity.shape, (batch_size, 3))
+        self.assertEqual(output.context.shape, (batch_size, 16))
+        self.assertEqual(output.reconstructed_next_obs.shape, (batch_size, obs_dim))
+        self.assertGreater(float(losses["total"].detach()), 0.0)
+
+    def test_actor_critic_shapes(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        batch_size = 4
+        obs = TensorDict(
+            {
+                "policy": torch.randn(batch_size, 225),
+                "critic": torch.randn(batch_size, 235),
+            },
+            batch_size=[batch_size],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            current_obs_dim=45,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+        )
+
+        action = actor_critic.act(obs)
+        value = actor_critic.evaluate(obs)
+        inference_action = actor_critic.act_inference(obs)
+        target_velocity = actor_critic.get_critic_velocity_target(obs)
+        losses = actor_critic.cenet_loss(obs, target_velocity)
+
+        self.assertEqual(action.shape, (batch_size, 12))
+        self.assertEqual(inference_action.shape, (batch_size, 12))
+        self.assertEqual(value.shape, (batch_size, 1))
+        self.assertEqual(target_velocity.shape, (batch_size, 3))
+        self.assertIn("estimation", losses)
+
+    def test_term_major_history_reorders_to_frame_major(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        batch_size = 2
+        history_length = 5
+        term_dims = [3, 3, 3, 12, 12, 12]
+        obs_dim = sum(term_dims)
+        term_major_terms = []
+        latest_terms = []
+        for term_index, term_dim in enumerate(term_dims):
+            values = torch.full((batch_size, history_length, term_dim), float(term_index))
+            values[:, -1, :] = 100.0 + term_index
+            term_major_terms.append(values.reshape(batch_size, history_length * term_dim))
+            latest_terms.append(values[:, -1, :])
+        term_major_history = torch.cat(term_major_terms, dim=1)
+        expected_current = torch.cat(latest_terms, dim=1)
+        obs = TensorDict(
+            {
+                "policy": term_major_history,
+                "critic": torch.randn(batch_size, 235),
+            },
+            batch_size=[batch_size],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=history_length,
+            current_obs_dim=obs_dim,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=term_dims,
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+        )
+
+        reordered = actor_critic.reorder_history(term_major_history)
+        current = actor_critic.get_current_actor_obs(obs, reordered)
+
+        self.assertTrue(torch.equal(current, expected_current))
+
+    def test_adaboot_probability_decreases_with_reward_cv(self) -> None:
+        from gogo_learn.dreamwaq.model import adaboot_probability
+
+        stable_rewards = torch.tensor([10.0, 10.2, 9.8, 10.1])
+        noisy_rewards = torch.tensor([1.0, 20.0, -4.0, 15.0])
+        self.assertGreater(float(adaboot_probability(stable_rewards)), float(adaboot_probability(noisy_rewards)))
+
+    def test_actor_mean_is_deterministic_for_same_observation(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        batch_size = 4
+        obs = TensorDict(
+            {
+                "policy": torch.randn(batch_size, 225),
+                "critic": torch.randn(batch_size, 235),
+            },
+            batch_size=[batch_size],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            current_obs_dim=45,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+        )
+
+        first = actor_critic.compute_action_mean(obs, deterministic_cenet=False)
+        second = actor_critic.compute_action_mean(obs, deterministic_cenet=False)
+
+        self.assertTrue(torch.equal(first, second))
+
+    def test_public_cenet_mode_samples_velocity_and_latent(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        batch_size = 4
+        obs = TensorDict(
+            {
+                "policy": torch.randn(batch_size, 225),
+                "critic": torch.randn(batch_size, 235),
+            },
+            batch_size=[batch_size],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            current_obs_dim=45,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+            actor_cenet_mode="sample",
+            cenet_sample_velocity=True,
+        )
+
+        first = actor_critic.compute_action_mean(obs, deterministic_cenet=False)
+        first_output = actor_critic._last_cenet_output
+        second = actor_critic.compute_action_mean(obs, deterministic_cenet=False)
+        second_output = actor_critic._last_cenet_output
+
+        self.assertIsNotNone(first_output)
+        self.assertIsNotNone(second_output)
+        self.assertEqual(first_output.velocity_logvar.shape, (batch_size, 3))
+        self.assertFalse(torch.equal(first, second))
+        self.assertFalse(torch.equal(first_output.velocity, second_output.velocity))
+
+    def test_rollout_storage_preserves_adaboot_mask(self) -> None:
+        from gogo_learn.dreamwaq.storage import DreamWaQRolloutStorage
+
+        num_envs = 3
+        env_ids = torch.arange(num_envs, dtype=torch.float32).unsqueeze(-1)
+        obs = TensorDict({"policy": env_ids.repeat(1, 4)}, batch_size=[num_envs])
+        storage = DreamWaQRolloutStorage("rl", num_envs, 1, obs, actions_shape=(2,), device="cpu")
+        transition = DreamWaQRolloutStorage.Transition()
+        transition.observations = obs
+        transition.next_observations = obs.clone()
+        transition.actions = torch.randn(num_envs, 2)
+        transition.rewards = torch.zeros(num_envs)
+        transition.dones = torch.zeros(num_envs, dtype=torch.bool)
+        transition.values = torch.zeros(num_envs, 1)
+        transition.actions_log_prob = torch.zeros(num_envs)
+        transition.action_mean = torch.zeros(num_envs, 2)
+        transition.action_sigma = torch.ones(num_envs, 2)
+        expected_mask = torch.tensor([[True], [False], [True]])
+        transition.adaboot_use_estimator_mask = expected_mask
+
+        storage.add_transitions(transition)
+        storage.compute_returns(torch.zeros(num_envs, 1), gamma=0.99, lam=0.95)
+        batch = next(storage.mini_batch_generator(num_mini_batches=1, num_epochs=1))
+
+        env_order = batch[0]["policy"][:, 0].to(torch.long)
+        self.assertTrue(torch.equal(batch[10], expected_mask[env_order]))
+
+    def test_next_observation_mask_excludes_done_transitions(self) -> None:
+        from gogo_learn.dreamwaq.storage import DreamWaQRolloutStorage
+
+        num_envs = 3
+        env_ids = torch.arange(num_envs, dtype=torch.float32).unsqueeze(-1)
+        obs = TensorDict({"policy": env_ids.repeat(1, 4)}, batch_size=[num_envs])
+        storage = DreamWaQRolloutStorage("rl", num_envs, 1, obs, actions_shape=(2,), device="cpu")
+        transition = DreamWaQRolloutStorage.Transition()
+        transition.observations = obs
+        transition.next_observations = obs.clone()
+        transition.actions = torch.randn(num_envs, 2)
+        transition.rewards = torch.zeros(num_envs)
+        transition.dones = torch.tensor([False, True, False])
+        transition.values = torch.zeros(num_envs, 1)
+        transition.actions_log_prob = torch.zeros(num_envs)
+        transition.action_mean = torch.zeros(num_envs, 2)
+        transition.action_sigma = torch.ones(num_envs, 2)
+
+        storage.add_transitions(transition)
+        storage.compute_returns(torch.zeros(num_envs, 1), gamma=0.99, lam=0.95)
+        batch = next(storage.mini_batch_generator(num_mini_batches=1, num_epochs=1))
+
+        env_order = batch[0]["policy"][:, 0].to(torch.long)
+        expected_mask = torch.tensor([[True], [False], [True]])
+        self.assertTrue(torch.equal(batch[9], expected_mask[env_order]))
+
+
+if __name__ == "__main__":
+    unittest.main()

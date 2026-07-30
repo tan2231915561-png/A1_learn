@@ -1,0 +1,245 @@
+[robot]
+name = "unitree_a1"
+asset_path = "/home/cb/urdf/unitree_ros/robots/a1_description/urdf/a1.urdf"
+asset_format = "urdf"
+urdf_path = "/home/cb/urdf/unitree_ros/robots/a1_description/urdf/a1.urdf"
+base_link = "trunk"
+imu_link = "imu_link"
+
+[interface]
+version = "a1-fr-fl-rr-rl-v1"
+joint_order_source = "Unitree ROS lowCmd / a1.urdf order"
+joint_order_note = "URDF traversal and Unitree Gazebo lowCmd use FR, FL, RR, RL. Keep training, export, and firmware in this exact order."
+action_size = 12
+student_observation_size = 47
+teacher_min_observation_size = 47
+
+[actuation]
+control_mode = "joint_position_residual"
+command_formula = "q_target = q_nominal + action_scale * clamp(policy_output)"
+policy_output_min = -1.0
+policy_output_max = 1.0
+default_action_rate_limit_rad_per_s = 12.0
+default_target_lowpass_hz = 20.0
+
+[observation]
+layout = [
+  "projected_gravity_x",
+  "projected_gravity_y",
+  "projected_gravity_z",
+  "imu_gyro_x",
+  "imu_gyro_y",
+  "imu_gyro_z",
+  "joint_position[12]",
+  "estimated_joint_velocity[12]",
+  "last_action[12]",
+  "velocity_command_vx",
+  "velocity_command_vy",
+  "velocity_command_yaw_rate",
+  "gait_phase_sin",
+  "gait_phase_cos",
+]
+student_actor_forbidden = [
+  "base_linear_velocity_true",
+  "foot_contact_true",
+  "contact_force_true",
+  "foot_position_true",
+  "foot_velocity_true",
+  "domain_randomization_parameters",
+]
+
+[gait_phase]
+type = "trot"
+phase_input = ["sin", "cos"]
+frequency_formula = "clamp(f_min + k * (norm([vx_cmd, vy_cmd]) + 0.35 * abs(yaw_rate_cmd)), f_min, f_max)"
+f_min_hz = 1.4
+f_max_hz = 3.2
+frequency_gain = 0.8
+
+[[legs]]
+name = "FR"
+phase_offset = 0.5
+foot_link = "FR_foot"
+
+[[legs]]
+name = "FL"
+phase_offset = 0.0
+foot_link = "FL_foot"
+
+[[legs]]
+name = "RR"
+phase_offset = 0.0
+foot_link = "RR_foot"
+
+[[legs]]
+name = "RL"
+phase_offset = 0.5
+foot_link = "RL_foot"
+
+[[joints]]
+name = "FR_hip_joint"
+leg = "FR"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.802851455917
+limit_upper = 0.802851455917
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.0
+action_scale = 0.25
+kp = 70.0
+kd = 3.0
+
+[[joints]]
+name = "FR_thigh_joint"
+leg = "FR"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.0471975512
+limit_upper = 4.18879020479
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.67
+action_scale = 0.45
+kp = 180.0
+kd = 8.0
+
+[[joints]]
+name = "FR_calf_joint"
+leg = "FR"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.69653369433
+limit_upper = -0.916297857297
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = -1.3
+action_scale = 0.45
+kp = 300.0
+kd = 15.0
+
+[[joints]]
+name = "FL_hip_joint"
+leg = "FL"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.802851455917
+limit_upper = 0.802851455917
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.0
+action_scale = 0.25
+kp = 70.0
+kd = 3.0
+
+[[joints]]
+name = "FL_thigh_joint"
+leg = "FL"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.0471975512
+limit_upper = 4.18879020479
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.67
+action_scale = 0.45
+kp = 180.0
+kd = 8.0
+
+[[joints]]
+name = "FL_calf_joint"
+leg = "FL"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.69653369433
+limit_upper = -0.916297857297
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = -1.3
+action_scale = 0.45
+kp = 300.0
+kd = 15.0
+
+[[joints]]
+name = "RR_hip_joint"
+leg = "RR"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.802851455917
+limit_upper = 0.802851455917
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.0
+action_scale = 0.25
+kp = 70.0
+kd = 3.0
+
+[[joints]]
+name = "RR_thigh_joint"
+leg = "RR"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.0471975512
+limit_upper = 4.18879020479
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.67
+action_scale = 0.45
+kp = 180.0
+kd = 8.0
+
+[[joints]]
+name = "RR_calf_joint"
+leg = "RR"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.69653369433
+limit_upper = -0.916297857297
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = -1.3
+action_scale = 0.45
+kp = 300.0
+kd = 15.0
+
+[[joints]]
+name = "RL_hip_joint"
+leg = "RL"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.802851455917
+limit_upper = 0.802851455917
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.0
+action_scale = 0.25
+kp = 70.0
+kd = 3.0
+
+[[joints]]
+name = "RL_thigh_joint"
+leg = "RL"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.0471975512
+limit_upper = 4.18879020479
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = 0.67
+action_scale = 0.45
+kp = 180.0
+kd = 8.0
+
+[[joints]]
+name = "RL_calf_joint"
+leg = "RL"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.69653369433
+limit_upper = -0.916297857297
+effort_limit = 33.5
+velocity_limit = 21.0
+nominal_position = -1.3
+action_scale = 0.45
+kp = 300.0
+kd = 15.0

@@ -1,0 +1,11 @@
+{
+  "samples": 8192,
+  "obs_dim": 47,
+  "action_dim": 12,
+  "action_abs_mean": 0.6961119771003723,
+  "action_abs_max": 1.0,
+  "action_clip_fraction": 0.4392496645450592,
+  "checkpoint": "logs/rsl_rl/gogo_a1_flat_fast_elegant_v1/2026-06-06_01-31-02_env4096_from200/model_750.pt",
+  "checksum": "0x4dacb67f",
+  "backend": "fp32_c"
+}

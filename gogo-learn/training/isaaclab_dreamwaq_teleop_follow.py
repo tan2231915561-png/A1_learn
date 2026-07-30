@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ISAACLAB = Path(os.environ.get("ISAACLAB_PATH", "/home/cb/IsaacLab"))
+RSL_RL_SCRIPT_DIR = ISAACLAB / "scripts/reinforcement_learning/rsl_rl"
+
+DEFAULT_TASK = (
+    "Gogo-A1-DreamWaQ-FromScratchPaperLikeFullStateStage0A1PD20DofLimitHfStairs"
+    "PublicCENetNoAdaBoot-Play-v0"
+)
+OPEN_TASK = "Gogo-A1-DreamWaQ-FromScratchPaperLikeFullStateA1PD20DofLimitHfStairs-Play-v0"
+DEFAULT_EXPERIMENT = (
+    "gogo_a1_dreamwaq_from_scratch_paperlike_fullstate_stage0_a1pd20_doflimit_hfstairs_"
+    "publiccenet_noadaboot_v0"
+)
+OPEN_EXPERIMENT = "dreamwaq_a1_paperlike"
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+if str(RSL_RL_SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(RSL_RL_SCRIPT_DIR))
+
+from isaaclab.app import AppLauncher
+
+import cli_args  # isort: skip
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Single-dog DreamWaQ teleop play with a follow camera.")
+    parser.add_argument("--task", default=DEFAULT_TASK)
+    parser.add_argument("--num_envs", type=int, default=1)
+    parser.add_argument("--initial-command-x", type=float, default=0.0)
+    parser.add_argument("--initial-command-y", type=float, default=0.0)
+    parser.add_argument("--initial-command-yaw", type=float, default=0.0)
+    parser.add_argument("--x-step", type=float, default=0.05)
+    parser.add_argument("--y-step", type=float, default=0.05)
+    parser.add_argument("--yaw-step", type=float, default=0.10)
+    parser.add_argument("--min-x", type=float, default=-0.25)
+    parser.add_argument("--max-x", type=float, default=0.75)
+    parser.add_argument("--max-y", type=float, default=0.35)
+    parser.add_argument("--max-yaw", type=float, default=0.80)
+    parser.add_argument("--terrain-rows", type=int, default=5)
+    parser.add_argument("--terrain-cols", type=int, default=5)
+    parser.add_argument("--terrain-difficulty-min", type=float, default=None)
+    parser.add_argument("--terrain-difficulty-max", type=float, default=None)
+    parser.add_argument("--terrain-types", default=None, help="Comma-separated terrain sub-types to keep.")
+    parser.add_argument("--randomized-dynamics", action="store_true", help="Keep reset/startup dynamics randomization.")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--real-time", action="store_true", default=True)
+    parser.add_argument("--no-real-time", dest="real_time", action="store_false")
+    parser.add_argument("--steps", type=int, default=0, help="0 means run until ESC/window close.")
+    parser.add_argument("--camera-distance", type=float, default=2.4)
+    parser.add_argument("--camera-height", type=float, default=0.75)
+    parser.add_argument("--camera-target-height", type=float, default=0.25)
+    parser.add_argument("--camera-focal-length", type=float, default=10.0)
+    cli_args.add_rsl_rl_args(parser)
+    parser.set_defaults(checkpoint="latest")
+    AppLauncher.add_app_launcher_args(parser)
+    return parser
+
+
+args_cli = build_parser().parse_args()
+
+app_launcher = AppLauncher(args_cli)
+simulation_app = app_launcher.app
+
+import carb  # noqa: E402
+import gymnasium as gym  # noqa: E402
+import omni  # noqa: E402
+import torch  # noqa: E402
+from pxr import Gf, Sdf  # noqa: E402
+from rsl_rl.runners import OnPolicyRunner  # noqa: E402
+
+from isaaclab.sim.utils.stage import get_current_stage  # noqa: E402
+from isaaclab.utils.math import quat_apply  # noqa: E402
+from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper  # noqa: E402
+from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
+
+import isaaclab_ext.a1_locomotion  # noqa: E402,F401
+
+
+class IncrementalVelocityKeyboard:
+    def __init__(self, device: torch.device | str):
+        self.command = torch.tensor(
+            [args_cli.initial_command_x, args_cli.initial_command_y, args_cli.initial_command_yaw],
+            dtype=torch.float32,
+            device=device,
+        )
+        self.reset_requested = False
+        self.quit_requested = False
+        self.toggle_camera_requested = False
+        self._sub_keyboard = None
+        try:
+            self._input = carb.input.acquire_input_interface()
+            self._keyboard = omni.appwindow.get_default_app_window().get_keyboard()
+            self._sub_keyboard = self._input.subscribe_to_keyboard_events(self._keyboard, self._on_keyboard_event)
+        except Exception as exc:
+            self._input = None
+            self._keyboard = None
+            print(f"[WARN] Keyboard control unavailable: {exc}", flush=True)
+        self._print_controls()
+
+    def __del__(self):
+        if self._sub_keyboard is not None and self._input is not None and self._keyboard is not None:
+            self._input.unsubscribe_to_keyboard_events(self._keyboard, self._sub_keyboard)
+
+    def _print_controls(self) -> None:
+        print(
+            "\n[DreamWaQ teleop controls]\n"
+            "  W / Up       increase forward speed\n"
+            "  S / Down     decrease forward speed / reverse\n"
+            "  A / Left     turn left\n"
+            "  D / Right    turn right\n"
+            "  Q / E        strafe left / right\n"
+            "  Space        stop\n"
+            "  R            reset robot\n"
+            "  C            toggle follow camera\n"
+            "  Esc          quit\n",
+            flush=True,
+        )
+
+    def _clamp(self) -> None:
+        self.command[0].clamp_(args_cli.min_x, args_cli.max_x)
+        self.command[1].clamp_(-args_cli.max_y, args_cli.max_y)
+        self.command[2].clamp_(-args_cli.max_yaw, args_cli.max_yaw)
+
+    def _on_keyboard_event(self, event) -> bool:
+        if event.type != carb.input.KeyboardEventType.KEY_PRESS:
+            return True
+        key = event.input.name
+        if key in {"W", "UP"}:
+            self.command[0] += args_cli.x_step
+        elif key in {"S", "DOWN"}:
+            self.command[0] -= args_cli.x_step
+        elif key == "Q":
+            self.command[1] += args_cli.y_step
+        elif key == "E":
+            self.command[1] -= args_cli.y_step
+        elif key in {"A", "LEFT"}:
+            self.command[2] += args_cli.yaw_step
+        elif key in {"D", "RIGHT"}:
+            self.command[2] -= args_cli.yaw_step
+        elif key == "SPACE":
+            self.command.zero_()
+        elif key == "R":
+            self.reset_requested = True
+        elif key == "C":
+            self.toggle_camera_requested = True
+        elif key == "ESCAPE":
+            self.quit_requested = True
+        self._clamp()
+        return True
+
+
+class FollowCamera:
+    def __init__(self, robot):
+        self.robot = robot
+        self.enabled = not bool(args_cli.headless)
+        self.viewport = None
+        self.camera_path = "/World/GogoDreamWaQFollowCamera"
+        self.perspective_path = "/OmniverseKit_Persp"
+        self.local_offset = torch.tensor(
+            [-args_cli.camera_distance, 0.0, args_cli.camera_height],
+            dtype=torch.float32,
+            device=robot.device,
+        )
+        self._camera_state_cls = None
+        if not self.enabled:
+            return
+        try:
+            from omni.kit.viewport.utility import get_viewport_from_window_name
+            from omni.kit.viewport.utility.camera_state import ViewportCameraState
+        except ModuleNotFoundError as exc:
+            self.enabled = False
+            print(f"[WARN] Follow camera unavailable: {exc}", flush=True)
+            return
+        self._camera_state_cls = ViewportCameraState
+        self.viewport = get_viewport_from_window_name("Viewport")
+        stage = get_current_stage()
+        camera_prim = stage.DefinePrim(self.camera_path, "Camera")
+        camera_prim.GetAttribute("focalLength").Set(float(args_cli.camera_focal_length))
+        coi_prop = camera_prim.GetProperty("omni:kit:centerOfInterest")
+        if not coi_prop or not coi_prop.IsValid():
+            camera_prim.CreateAttribute(
+                "omni:kit:centerOfInterest", Sdf.ValueTypeNames.Vector3d, True, Sdf.VariabilityUniform
+            ).Set(Gf.Vec3d(0.0, 0.0, -10.0))
+        if self.viewport is not None:
+            self.viewport.set_active_camera(self.camera_path)
+
+    def toggle(self) -> None:
+        self.enabled = not self.enabled
+        if self.viewport is not None:
+            self.viewport.set_active_camera(self.camera_path if self.enabled else self.perspective_path)
+        print(f"[DreamWaQ] follow_camera={'on' if self.enabled else 'off'}", flush=True)
+
+    def update(self) -> None:
+        if not self.enabled or self.viewport is None:
+            return
+        base_pos = self.robot.data.root_pos_w[0]
+        base_quat = self.robot.data.root_quat_w[0]
+        camera_pos = quat_apply(base_quat, self.local_offset) + base_pos
+        target_pos = base_pos.clone()
+        target_pos[2] += float(args_cli.camera_target_height)
+        camera_state = self._camera_state_cls(self.camera_path, self.viewport)
+        camera_state.set_position_world(
+            Gf.Vec3d(camera_pos[0].item(), camera_pos[1].item(), camera_pos[2].item()),
+            True,
+        )
+        camera_state.set_target_world(
+            Gf.Vec3d(target_pos[0].item(), target_pos[1].item(), target_pos[2].item()),
+            True,
+        )
+
+
+def latest_checkpoint(log_root: Path) -> Path:
+    checkpoints = sorted(log_root.glob("**/model_*.pt"), key=lambda path: path.stat().st_mtime)
+    if not checkpoints:
+        raise FileNotFoundError(f"No checkpoints found under {log_root}")
+    return checkpoints[-1]
+
+
+def resolve_checkpoint(value: str | None) -> Path:
+    if value in (None, "", "latest"):
+        return latest_checkpoint(REPO_ROOT / "logs" / "rsl_rl" / DEFAULT_EXPERIMENT)
+    if value == "latest-open":
+        return latest_checkpoint(ISAACLAB / "logs" / "rsl_rl" / OPEN_EXPERIMENT)
+    checkpoint = Path(value).expanduser()
+    if not checkpoint.is_absolute():
+        checkpoint = (Path.cwd() / checkpoint).resolve()
+    if not checkpoint.exists():
+        raise FileNotFoundError(f"Checkpoint not found: {checkpoint}")
+    return checkpoint
+
+
+def resolve_task(value: str | None, checkpoint: Path) -> str:
+    if args_cli.task != DEFAULT_TASK:
+        return args_cli.task
+    if value == "latest-open" or f"/{OPEN_EXPERIMENT}/" in checkpoint.as_posix():
+        return OPEN_TASK
+    return args_cli.task
+
+
+def configure_env_cfg(env_cfg) -> None:
+    env_cfg.scene.num_envs = args_cli.num_envs
+    env_cfg.scene.env_spacing = 2.5
+    env_cfg.episode_length_s = 1_000_000.0
+    env_cfg.seed = args_cli.seed
+
+    if hasattr(env_cfg, "commands") and hasattr(env_cfg.commands, "base_velocity"):
+        base_velocity = env_cfg.commands.base_velocity
+        base_velocity.heading_command = False
+        base_velocity.rel_heading_envs = 0.0
+        base_velocity.rel_standing_envs = 0.0
+        base_velocity.resampling_time_range = (1.0e9, 1.0e9)
+        base_velocity.ranges.lin_vel_x = (0.0, 0.0)
+        base_velocity.ranges.lin_vel_y = (0.0, 0.0)
+        base_velocity.ranges.ang_vel_z = (0.0, 0.0)
+
+    terrain_generator = getattr(env_cfg.scene.terrain, "terrain_generator", None)
+    if terrain_generator is not None:
+        terrain_generator.num_rows = args_cli.terrain_rows
+        terrain_generator.num_cols = args_cli.terrain_cols
+        terrain_generator.curriculum = False
+        if args_cli.terrain_difficulty_min is not None or args_cli.terrain_difficulty_max is not None:
+            if args_cli.terrain_difficulty_min is None or args_cli.terrain_difficulty_max is None:
+                raise ValueError("--terrain-difficulty-min and --terrain-difficulty-max must be set together")
+            terrain_generator.difficulty_range = (args_cli.terrain_difficulty_min, args_cli.terrain_difficulty_max)
+        if args_cli.terrain_types:
+            requested = [name.strip() for name in args_cli.terrain_types.split(",") if name.strip()]
+            missing = [name for name in requested if name not in terrain_generator.sub_terrains]
+            if missing:
+                raise ValueError(f"Unknown terrain types: {missing}")
+            terrain_generator.sub_terrains = {name: terrain_generator.sub_terrains[name] for name in requested}
+    if hasattr(env_cfg.scene.terrain, "max_init_terrain_level"):
+        env_cfg.scene.terrain.max_init_terrain_level = None
+
+    if args_cli.randomized_dynamics:
+        return
+    events_cfg = getattr(env_cfg, "events", None)
+    if events_cfg is None:
+        return
+    if getattr(events_cfg, "actuator_gains", None) is not None:
+        events_cfg.actuator_gains = None
+    if getattr(events_cfg, "base_com", None) is not None:
+        events_cfg.base_com = None
+    if getattr(events_cfg, "add_base_mass", None) is not None:
+        events_cfg.add_base_mass.params["mass_distribution_params"] = (0.0, 0.0)
+    if getattr(events_cfg, "physics_material", None) is not None:
+        events_cfg.physics_material.params["static_friction_range"] = (1.0, 1.0)
+        events_cfg.physics_material.params["dynamic_friction_range"] = (1.0, 1.0)
+        events_cfg.physics_material.params["restitution_range"] = (0.0, 0.0)
+
+
+def reset_env(env) -> torch.Tensor | dict:
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        return reset_out[0]
+    return reset_out
+
+
+def force_command(command_term, command: torch.Tensor) -> None:
+    command_value = command.to(dtype=command_term.vel_command_b.dtype).unsqueeze(0).repeat(command_term.num_envs, 1)
+    command_term.vel_command_b[:, :3] = command_value
+    command_term.time_left[:] = 1.0e9
+    if hasattr(command_term, "is_heading_env"):
+        command_term.is_heading_env[:] = False
+    if hasattr(command_term, "is_standing_env"):
+        command_term.is_standing_env[:] = False
+
+
+def main() -> None:
+    if args_cli.num_envs != 1:
+        print(f"[WARN] num_envs={args_cli.num_envs}; use --num_envs 1 for one bound dog.", flush=True)
+
+    checkpoint = resolve_checkpoint(args_cli.checkpoint)
+    task = resolve_task(args_cli.checkpoint, checkpoint)
+    env_cfg = parse_env_cfg(task, device=args_cli.device, num_envs=args_cli.num_envs)
+    configure_env_cfg(env_cfg)
+    agent_cfg = cli_args.parse_rsl_rl_cfg(task, args_cli)
+
+    print(f"[INFO] DreamWaQ task: {task}", flush=True)
+    env = gym.make(task, cfg=env_cfg)
+    env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+    runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+    print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
+    runner.load(str(checkpoint))
+    policy = runner.get_inference_policy(device=env.unwrapped.device)
+    policy_nn = runner.alg.policy
+
+    base_env = env.unwrapped
+    robot = base_env.scene["robot"]
+    command_term = base_env.command_manager.get_term("base_velocity")
+    keyboard = IncrementalVelocityKeyboard(base_env.device)
+    camera = FollowCamera(robot)
+    obs = reset_env(env)
+    force_command(command_term, keyboard.command)
+    obs = env.get_observations()
+    timestep = 0
+    last_print = 0.0
+    dt = base_env.step_dt
+
+    while simulation_app.is_running() and not keyboard.quit_requested:
+        step_start = time.time()
+        if keyboard.reset_requested:
+            obs = reset_env(env)
+            keyboard.reset_requested = False
+        if keyboard.toggle_camera_requested:
+            camera.toggle()
+            keyboard.toggle_camera_requested = False
+
+        force_command(command_term, keyboard.command)
+        obs = env.get_observations()
+        with torch.inference_mode():
+            actions = policy(obs)
+        obs, _, dones, _ = env.step(actions)
+        force_command(command_term, keyboard.command)
+        if hasattr(policy_nn, "reset"):
+            policy_nn.reset(dones)
+        camera.update()
+
+        timestep += 1
+        now = time.time()
+        if now - last_print >= 1.0:
+            cmd = keyboard.command.detach().cpu().tolist()
+            print(f"[DreamWaQ] command x={cmd[0]:+.2f} y={cmd[1]:+.2f} yaw={cmd[2]:+.2f}", flush=True)
+            last_print = now
+        if args_cli.steps and timestep >= args_cli.steps:
+            break
+        sleep_time = dt - (time.time() - step_start)
+        if args_cli.real_time and sleep_time > 0.0:
+            time.sleep(sleep_time)
+
+    env.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        simulation_app.close()

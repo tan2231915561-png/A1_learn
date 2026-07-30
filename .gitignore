@@ -1,16 +1,10 @@
-core/build/
-sdk/build/
-real/*/build/
-dist/
-build/
-outputs/
-*.o
-*.a
-*.so
-*.dll
-*.exe
-*.pdb
-*.pyc
-__pycache__/
-logs/*
-!logs/.gitkeep
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/build/
+**/dist/
+*.py[cod]
+
+# Full optimizer histories are large and are not required for runtime.
+a1_motor_id_flow_20260726_clean/pace-sim2real/logs/

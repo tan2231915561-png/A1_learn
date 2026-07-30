@@ -1,0 +1,251 @@
+[robot]
+name = "servo_dog"
+asset_path = "assets/dog/dog.xml"
+asset_format = "mjcf"
+base_link = "base"
+imu_link = "imu"
+
+[interface]
+version = "dog-servo-fr-fl-rr-rl-v1"
+joint_order_source = "gogo dog MJCF mapped to A1 deployment order"
+joint_order_note = "Keep policy/deployment order FR, FL, RR, RL with abduction, hip pitch, knee per leg."
+action_size = 12
+student_observation_size = 47
+teacher_min_observation_size = 47
+
+[actuation]
+control_mode = "joint_position_residual"
+command_formula = "q_target = q_nominal + action_scale * clamp(policy_output)"
+policy_output_min = -1.0
+policy_output_max = 1.0
+default_action_rate_limit_rad_per_s = 6.0
+default_target_lowpass_hz = 10.0
+servo_class = "7 kgf*cm position servo"
+servo_torque_limit_nm = 0.686466
+servo_velocity_limit_rad_per_s = 7.0
+servo_command_delay_steps_at_200hz = [2, 4]
+servo_static_friction_nm = 0.010
+servo_dynamic_friction_nm = 0.008
+servo_viscous_friction_nms_per_rad = 0.002
+
+[observation]
+layout = [
+  "projected_gravity_x",
+  "projected_gravity_y",
+  "projected_gravity_z",
+  "imu_gyro_x",
+  "imu_gyro_y",
+  "imu_gyro_z",
+  "joint_position[12]",
+  "estimated_joint_velocity[12]",
+  "last_action[12]",
+  "velocity_command_vx",
+  "velocity_command_vy",
+  "velocity_command_yaw_rate",
+  "gait_phase_sin",
+  "gait_phase_cos",
+]
+student_actor_forbidden = [
+  "base_linear_velocity_true",
+  "foot_contact_true",
+  "contact_force_true",
+  "foot_position_true",
+  "foot_velocity_true",
+  "domain_randomization_parameters",
+]
+
+[gait_phase]
+type = "trot"
+phase_input = ["sin", "cos"]
+frequency_formula = "clamp(f_min + k * (norm([vx_cmd, vy_cmd]) + 0.35 * abs(yaw_rate_cmd)), f_min, f_max)"
+f_min_hz = 1.4
+f_max_hz = 3.2
+frequency_gain = 0.8
+
+[[legs]]
+name = "FR"
+phase_offset = 0.5
+foot_link = "fr_foot"
+
+[[legs]]
+name = "FL"
+phase_offset = 0.0
+foot_link = "fl_foot"
+
+[[legs]]
+name = "RR"
+phase_offset = 0.0
+foot_link = "rr_foot"
+
+[[legs]]
+name = "RL"
+phase_offset = 0.5
+foot_link = "rl_foot"
+
+[[joints]]
+name = "fr_hip_abduction"
+leg = "FR"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.8
+limit_upper = 0.8
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.0
+action_scale = 0.18
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "fr_hip_pitch"
+leg = "FR"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.4
+limit_upper = 1.4
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.45
+action_scale = 0.30
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "fr_knee"
+leg = "FR"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.6
+limit_upper = 0.2
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = -0.9
+action_scale = 0.34
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "fl_hip_abduction"
+leg = "FL"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.8
+limit_upper = 0.8
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.0
+action_scale = 0.18
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "fl_hip_pitch"
+leg = "FL"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.4
+limit_upper = 1.4
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.45
+action_scale = 0.30
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "fl_knee"
+leg = "FL"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.6
+limit_upper = 0.2
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = -0.9
+action_scale = 0.34
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rr_hip_abduction"
+leg = "RR"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.8
+limit_upper = 0.8
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.0
+action_scale = 0.18
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rr_hip_pitch"
+leg = "RR"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.4
+limit_upper = 1.4
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.45
+action_scale = 0.30
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rr_knee"
+leg = "RR"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.6
+limit_upper = 0.2
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = -0.9
+action_scale = 0.34
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rl_hip_abduction"
+leg = "RL"
+kind = "hip"
+axis = [1.0, 0.0, 0.0]
+limit_lower = -0.8
+limit_upper = 0.8
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.0
+action_scale = 0.18
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rl_hip_pitch"
+leg = "RL"
+kind = "thigh"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -1.4
+limit_upper = 1.4
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = 0.45
+action_scale = 0.30
+kp = 12.0
+kd = 0.25
+
+[[joints]]
+name = "rl_knee"
+leg = "RL"
+kind = "calf"
+axis = [0.0, 1.0, 0.0]
+limit_lower = -2.6
+limit_upper = 0.2
+effort_limit = 0.686466
+velocity_limit = 7.0
+nominal_position = -0.9
+action_scale = 0.34
+kp = 12.0
+kd = 0.25
