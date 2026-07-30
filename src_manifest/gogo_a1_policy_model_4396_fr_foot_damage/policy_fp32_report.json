@@ -1,0 +1,12 @@
+{
+  "samples": 8192,
+  "obs_dim": 47,
+  "action_dim": 12,
+  "action_abs_mean": 0.7792976498603821,
+  "action_abs_max": 1.0,
+  "action_clip_fraction": 0.572296142578125,
+  "checkpoint": "/home/cb/gogo-learn/logs/rsl_rl/gogo_a1_pace_paper_flat_speed_impact_fr_foot_damage_v0/2026-07-27_04-02-26_pace_fr_foot_damage_from3897_20260727/model_4396.pt",
+  "onnx": "/home/cb/gogo-learn/logs/rsl_rl/gogo_a1_pace_paper_flat_speed_impact_fr_foot_damage_v0/2026-07-27_04-02-26_pace_fr_foot_damage_from3897_20260727/exported/policy.onnx",
+  "checksum": "0xf51dc683",
+  "backend": "fp32_c"
+}

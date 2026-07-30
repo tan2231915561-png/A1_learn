@@ -8,6 +8,8 @@ if [[ -f "${A1_BASE_DIR}/config/a1_base.env" ]]; then
     source "${A1_BASE_DIR}/config/a1_base.env"
 fi
 
+: "${A1_BASE_LOG_DIR:=/tmp/a1_base}"
+
 export PATH=/opt/ros/noetic/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 a1_source_ros()
@@ -39,9 +41,23 @@ a1_require_executable()
     fi
 }
 
+a1_run_with_sudo_if_needed()
+{
+    if [[ "${EUID}" -eq 0 ]]; then
+        "$@"
+        return
+    fi
+
+    local password="${A1_SUDO_PASSWORD:-${A1_ROBOT_SSH_PASSWORD:-}}"
+    if [[ -n "${password}" ]]; then
+        printf '%s\n' "${password}" | sudo -S -p '' "$@"
+    else
+        sudo "$@"
+    fi
+}
+
 a1_print_header()
 {
     echo
     echo "== $* =="
 }
-

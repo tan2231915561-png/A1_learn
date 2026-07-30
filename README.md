@@ -53,6 +53,13 @@ bash scripts/18_run_mujoco_standup_trot.sh --viewer
 
 真机示例先看 `docs/REAL_A1_QUICKSTART.md`，不要从 execute 脚本开始。
 
+RL policy 真机部署看：
+
+```text
+docs/REAL_A1_RL_POLICY_DEPLOY.md       模型落地、runtime 细节和延迟统计
+docs/REAL_A1_RL_INFERENCE_FLOW.md      实机部署和完整推理启动流程
+```
+
 ## 项目结构
 
 ```text
@@ -106,6 +113,14 @@ conformance/backend_conformance_checklist.md
 18_run_mujoco_standup_trot.sh     MuJoCo 起身 + 原地 trot 示例
 19_real_standup_trot_dryrun.sh    真机轨迹 dry-run，不下发位置命令
 20_real_standup_trot_execute.sh   真机低层位置控制示例
+21_build_unitree_sdk_rl.sh         构建 Unitree SDK 直连 RL policy runtime
+22_real_rl_policy_dryrun.sh        真机 LowState + RL policy dry-run，不发位置命令
+23_real_rl_policy_execute.sh       真机低层 RL policy execute，需显式确认
+24_check_rl_policy_offline.sh      离线检查导出 policy 和 action 解码
+25_real_rl_policy_preflight.sh     RL 真机网络、模型和控制权只读预检
+31_a1_rl_wifi_stand_gui.sh         停 A1_sport、检查 LowState、站起并打开 WiFi GUI 遥控
+32_a1_rl_mobile_web.sh             机载电脑手机 HTML 控制台
+tools/a1_rl_wifi_cmd.py            通过 WiFi 向机载电脑下发 RL 速度命令
 04_stop_a1_sport.py               停止 A1_sport，释放低层控制权
 05_read_real_lowstate.sh          真机 LowState 只读检查
 13_real_sensor_snapshot_demo.sh   真机 SensorSnapshot 只读检查

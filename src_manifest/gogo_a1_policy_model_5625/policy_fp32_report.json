@@ -1,0 +1,11 @@
+{
+  "samples": 8192,
+  "obs_dim": 47,
+  "action_dim": 12,
+  "action_abs_mean": 0.7271763682365417,
+  "action_abs_max": 1.0,
+  "action_clip_fraction": 0.4809773862361908,
+  "checkpoint": "/home/cb/gogo-learn/logs/rsl_rl/gogo_a1_pace_paper_flat_speed_impact_v0/2026-07-28_12-10-18_pace_reverse_1p9_from5075_20260728/model_5625.pt",
+  "checksum": "0x3e298892",
+  "backend": "fp32_c"
+}

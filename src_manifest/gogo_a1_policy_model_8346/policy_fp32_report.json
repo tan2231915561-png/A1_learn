@@ -1,0 +1,11 @@
+{
+  "samples": 8192,
+  "obs_dim": 47,
+  "action_dim": 12,
+  "action_abs_mean": 0.7463094592094421,
+  "action_abs_max": 1.0,
+  "action_clip_fraction": 0.522979736328125,
+  "checkpoint": "/home/cb/gogo-learn/logs/rsl_rl/gogo_a1_flat_fast_elegant_latency_5ms_noise_friction_v1/2026-07-12_22-24-39_a1_flat_latency_5ms_noise_friction_from8097_20260712_222433/model_8346.pt",
+  "checksum": "0x5a794702",
+  "backend": "fp32_c"
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=A1 RL mobile web controller
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=unitree
+Group=unitree
+WorkingDirectory=/home/unitree/A1_Base-a1-pace
+Environment=PYTHONUNBUFFERED=1
+Environment=A1_RL_MOBILE_WEB_BIND=0.0.0.0
+Environment=A1_RL_MOBILE_WEB_PORT=8088
+Environment=A1_RL_POLICY_PROFILE=dreamwaq
+EnvironmentFile=-/etc/a1-rl-mobile-web.env
+ExecStart=/bin/bash /home/unitree/A1_Base-a1-pace/scripts/32_a1_rl_mobile_web.sh
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

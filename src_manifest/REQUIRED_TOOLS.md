@@ -102,6 +102,43 @@ a1_lowlevel_damping_probe
 
 这些工具适合专家诊断，不是普通开发者主入口。
 
+## Gogo A1 RL policy runtime
+
+当前仓库还包含一个不依赖 ROS 的 Unitree low-level SDK 直连 runtime：
+
+```text
+real/unitree_sdk_rl/
+```
+
+依赖外部 SDK：
+
+```text
+/home/cb/A1/third_party/unitree_legged_sdk
+```
+
+构建：
+
+```bash
+bash scripts/21_build_unitree_sdk_rl.sh
+bash scripts/24_check_rl_policy_offline.sh
+```
+
+模型资产：
+
+```text
+src_manifest/gogo_a1_policy_model_3897/
+```
+
+真机流程：
+
+```bash
+bash scripts/25_real_rl_policy_preflight.sh
+bash scripts/22_real_rl_policy_dryrun.sh
+A1_CONFIRM_RL_POLICY=YES bash scripts/23_real_rl_policy_execute.sh
+```
+
+`25_real_rl_policy_preflight.sh` 只做模型、网络和 SSH 状态检查，不停止程序。执行前仍必须停止 `A1_sport` 并完成 `docs/REAL_A1_QUICKSTART.md` 中的只读检查。
+
 ## 构建模式
 
 仿真：

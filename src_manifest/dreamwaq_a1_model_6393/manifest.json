@@ -1,0 +1,26 @@
+{
+  "format": "dreamwaq-a1-fp32-c-v1",
+  "checkpoint": "/home/cb/IsaacLab/logs/rsl_rl/dreamwaq_a1_pace_paperlike/2026-07-30_00-30-00_pace_motor_finetune_from_5894_20260730/model_6393.pt",
+  "checkpoint_sha256": "f739fa14e34fbf96810f33e6a6208c771dfdd9368e3278a7a501adda21b0c392",
+  "iteration": 6393,
+  "observation_dim": 45,
+  "history_length": 5,
+  "history_layout": "frame-major, oldest-to-newest",
+  "term_dims": [
+    3,
+    3,
+    3,
+    12,
+    12,
+    12
+  ],
+  "term_order": [
+    "base_ang_vel*0.25",
+    "projected_gravity",
+    "command*[2,2,0.25]",
+    "joint_pos_rel",
+    "joint_vel*0.05",
+    "last_action"
+  ],
+  "c_pytorch_max_abs_error": 1.6689300537109375e-06
+}
