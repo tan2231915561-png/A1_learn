@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 FIT_MANIFEST_SCHEMA = "a1_pace_fit_manifest/v1"
 FIT_TASK = "Isaac-Pace-A1-v0"
+EXPECTED_FIT_MANIFEST_SHA256 = "2cc635eec142e3a1b209906e2cb8bb4cbd0024faef80299a370de89def36aed8"
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 RUN_BASENAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 MEAN_BASENAME_PATTERN = re.compile(r"^mean_[0-9]+\.pt$")
@@ -164,6 +165,9 @@ def load_fitted_a1_evidence(
     manifest_path = Path(fit_manifest_path).resolve()
     pace_root = Path(pace_repository_root).resolve()
     _configure_pace_package(pace_root)
+    observed_manifest_sha256 = _sha256(manifest_path)
+    if observed_manifest_sha256 != EXPECTED_FIT_MANIFEST_SHA256:
+        raise ValueError("fit manifest SHA does not match the authorized PACE artifact")
     manifest = _load_manifest(manifest_path)
     run_basename, mean_basename, expected_mean_sha256, joint_order = _validate_manifest(manifest)
 
@@ -184,7 +188,7 @@ def load_fitted_a1_evidence(
 
     return A1PaceActuatorEvidence(
         fit_manifest_path=manifest_path,
-        fit_manifest_sha256=_sha256(manifest_path),
+        fit_manifest_sha256=observed_manifest_sha256,
         mean_path=resolved_mean_path,
         mean_sha256=observed_mean_sha256,
         joint_order=joint_order,

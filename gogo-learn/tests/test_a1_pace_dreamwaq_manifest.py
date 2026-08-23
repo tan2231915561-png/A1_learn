@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 
@@ -45,6 +46,11 @@ class PaceDreamWaQManifestTest(unittest.TestCase):
             self.assertIn("pace_actuator.py", source)
             self.assertIn('set "GOGO_A1_LATENCY_MODEL=0"', source)
 
+        test_source = (repository_root / "run_windows_pace_dreamwaq_tests.cmd").read_text(encoding="utf-8")
+        self.assertIn("rsl_rl_3_0_1", test_source)
+        self.assertIn('pushd "%GOGO%"', test_source)
+        self.assertIn('-m unittest discover -s tests -p "test_*.py"', test_source)
+
     def test_manifest_pace_tasks_are_distinct_from_legacy_pace_tasks(self) -> None:
         from training.isaaclab_train import _is_manifest_pace_dreamwaq_task
 
@@ -67,6 +73,15 @@ class PaceDreamWaQManifestTest(unittest.TestCase):
         )
         self.assertEqual(evidence.mean_path.name, "mean_199.pt")
         self.assertEqual(len(evidence.joint_order), 12)
+
+    def test_semantically_identical_manifest_with_different_hash_is_rejected(self) -> None:
+        module = load_manifest_module()
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            altered_manifest = Path(temporary_directory) / PACE_MANIFEST.name
+            altered_manifest.write_bytes(PACE_MANIFEST.read_bytes() + b"\n")
+            with self.assertRaisesRegex(ValueError, "manifest SHA"):
+                module.load_fitted_a1_evidence(altered_manifest, pace_repository_root=PACE_ROOT)
 
     def test_windows_local_7120_mean_is_rejected(self) -> None:
         module = load_manifest_module()
