@@ -12,11 +12,8 @@ from .env_cfg import (
     GogoA1DreamWaQFlatStartEnvCfg,
     GogoA1DreamWaQFlatStartEnvCfg_PLAY,
     GogoA1DreamWaQForwardEnvCfg,
-    GogoA1DreamWaQForwardEnvCfg_PLAY,
     GogoA1DreamWaQMidRoughEnvCfg,
-    GogoA1DreamWaQMidRoughEnvCfg_PLAY,
     GogoA1DreamWaQRoughGeoEnvCfg,
-    GogoA1DreamWaQRoughGeoEnvCfg_PLAY,
 )
 from .pace_manifest_actuator_cfg import load_fitted_a1_actuator
 
@@ -53,6 +50,20 @@ def _apply_pace_fitted_actuator(cfg: Any) -> None:
     cfg.pace_fit_manifest_sha256 = evidence.fit_manifest_sha256
     cfg.pace_mean_path = str(evidence.mean_path)
     cfg.pace_mean_sha256 = evidence.mean_sha256
+
+
+def _apply_pace_terrain_play_settings(cfg: Any, *, grid_size: int) -> None:
+    cfg.scene.num_envs = 50
+    cfg.scene.env_spacing = 2.5
+    cfg.scene.terrain.max_init_terrain_level = None
+    cfg.scene.terrain.terrain_generator.num_rows = grid_size
+    cfg.scene.terrain.terrain_generator.num_cols = grid_size
+    cfg.scene.terrain.terrain_generator.curriculum = False
+    cfg.curriculum.terrain_levels = None
+    cfg.observations.policy.enable_corruption = False
+    cfg.observations.critic.enable_corruption = False
+    cfg.events.base_external_force_torque = None
+    cfg.events.push_robot = None
 
 
 @configclass
@@ -92,7 +103,7 @@ class GogoA1PaceDreamWaQForwardEnvCfg(GogoA1DreamWaQForwardEnvCfg):
 
 
 @configclass
-class GogoA1PaceDreamWaQForwardEnvCfg_PLAY(GogoA1DreamWaQForwardEnvCfg_PLAY):
+class GogoA1PaceDreamWaQForwardEnvCfg_PLAY(GogoA1DreamWaQForwardEnvCfg):
     pace_fit_manifest_path: str = ""
     pace_fit_manifest_sha256: str = ""
     pace_mean_path: str = ""
@@ -100,6 +111,7 @@ class GogoA1PaceDreamWaQForwardEnvCfg_PLAY(GogoA1DreamWaQForwardEnvCfg_PLAY):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        _apply_pace_terrain_play_settings(self, grid_size=3)
         _apply_pace_fitted_actuator(self)
 
 
@@ -116,7 +128,7 @@ class GogoA1PaceDreamWaQMidRoughEnvCfg(GogoA1DreamWaQMidRoughEnvCfg):
 
 
 @configclass
-class GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY(GogoA1DreamWaQMidRoughEnvCfg_PLAY):
+class GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY(GogoA1DreamWaQMidRoughEnvCfg):
     pace_fit_manifest_path: str = ""
     pace_fit_manifest_sha256: str = ""
     pace_mean_path: str = ""
@@ -124,6 +136,7 @@ class GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY(GogoA1DreamWaQMidRoughEnvCfg_PLAY):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        _apply_pace_terrain_play_settings(self, grid_size=4)
         _apply_pace_fitted_actuator(self)
 
 
@@ -140,7 +153,7 @@ class GogoA1PaceDreamWaQRoughGeoEnvCfg(GogoA1DreamWaQRoughGeoEnvCfg):
 
 
 @configclass
-class GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY(GogoA1DreamWaQRoughGeoEnvCfg_PLAY):
+class GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY(GogoA1DreamWaQRoughGeoEnvCfg):
     pace_fit_manifest_path: str = ""
     pace_fit_manifest_sha256: str = ""
     pace_mean_path: str = ""
@@ -148,4 +161,5 @@ class GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY(GogoA1DreamWaQRoughGeoEnvCfg_PLAY):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        _apply_pace_terrain_play_settings(self, grid_size=5)
         _apply_pace_fitted_actuator(self)

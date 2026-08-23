@@ -21,7 +21,9 @@ from isaaclab_ext.a1_locomotion.pace_dreamwaq_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQFlatStartEnvCfg,
     GogoA1PaceDreamWaQForwardEnvCfg,
     GogoA1PaceDreamWaQMidRoughEnvCfg,
+    GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY,
     GogoA1PaceDreamWaQRoughGeoEnvCfg,
+    GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY,
 )
 from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQFlatStartPPORunnerCfg,
@@ -96,6 +98,14 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.scene.terrain.terrain_type, "generator")
         self.assertIsNotNone(cfg.scene.terrain.terrain_generator)
         self.assertTrue(cfg.scene.terrain.terrain_generator.curriculum)
+
+    def test_terrain_play_configs_keep_a_small_generated_terrain(self) -> None:
+        for cfg in (GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY(), GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY()):
+            self.assertEqual(cfg.scene.terrain.terrain_type, "generator")
+            self.assertIsNotNone(cfg.scene.terrain.terrain_generator)
+            self.assertFalse(cfg.scene.terrain.terrain_generator.curriculum)
+            self.assertLessEqual(cfg.scene.terrain.terrain_generator.num_rows, 5)
+            self.assertLessEqual(cfg.scene.terrain.terrain_generator.num_cols, 5)
 
 
 if __name__ == "__main__":

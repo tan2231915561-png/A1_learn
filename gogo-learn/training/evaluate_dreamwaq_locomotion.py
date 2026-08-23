@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-ISAACLAB = Path(__file__).resolve().parents[2] / "IsaacLab"
+ISAACLAB = Path(os.environ.get("ISAACLAB_PATH", Path(__file__).resolve().parents[2] / "IsaacLab"))
 RSL_RL_SCRIPT_DIR = ISAACLAB / "scripts/reinforcement_learning/rsl_rl"
 
 if str(REPO_ROOT) not in sys.path:
@@ -117,6 +118,7 @@ def main() -> int:
         from rsl_rl.runners import OnPolicyRunner
 
         import isaaclab_ext.a1_locomotion  # noqa: F401
+        from training.isaaclab_train import _gogo_verify_a1_motor_runtime
 
         if not args.checkpoint:
             raise ValueError("--checkpoint is required")
@@ -157,6 +159,7 @@ def main() -> int:
                 events_cfg.physics_material.params["restitution_range"] = (0.0, 0.0)
         agent_cfg = cli_args.parse_rsl_rl_cfg(args.task, args)
         env = gym.make(args.task, cfg=env_cfg)
+        _gogo_verify_a1_motor_runtime(env, args.task)
         env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
 
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
@@ -179,6 +182,8 @@ def main() -> int:
         command_samples = []
         action_samples = []
         reward_samples = []
+        torque_samples = []
+        cenet_samples = []
         foot_clearance_samples = []
         foot_height_error_samples = []
         foot_speed_xy_samples = []
@@ -292,15 +297,31 @@ def main() -> int:
                     )
                 else:
                     actions = policy(obs)
+                cenet_output = getattr(policy_nn, "_last_cenet_output", None)
+                if cenet_output is not None:
+                    cenet_samples.append(torch.cat((cenet_output.velocity, cenet_output.context), dim=-1).detach().clone())
                 if args.clip_policy_actions is not None:
                     actions = torch.clamp(actions, -float(args.clip_policy_actions), float(args.clip_policy_actions))
+                if not torch.isfinite(obs["policy"]).all() or not torch.isfinite(actions).all():
+                    raise RuntimeError(f"non-finite policy observation or action at evaluation step {step}")
                 _, rewards, dones, _ = env.step(actions.to(env.device))
+                torque = robot.data.applied_torque
+                finite_robot_state = (
+                    torch.isfinite(robot.data.root_state_w).all()
+                    and torch.isfinite(robot.data.joint_pos).all()
+                    and torch.isfinite(robot.data.joint_vel).all()
+                )
+                if not finite_robot_state:
+                    raise RuntimeError(f"non-finite robot state at evaluation step {step}")
+                if not torch.isfinite(torque).all():
+                    raise RuntimeError(f"non-finite applied torque at evaluation step {step}")
                 done_flat = dones.to(dtype=torch.bool).flatten()
                 command[:] = fixed_command
                 policy_nn.reset(done_flat)
                 velocity_samples.append(robot.data.root_lin_vel_b[:, :3].detach().clone())
                 action_samples.append(actions.detach().clone())
                 reward_samples.append(rewards.detach().clone())
+                torque_samples.append(torque.detach().clone())
                 if args.diagnose_foot_clearance:
                     (
                         foot_clearance_penalty,
@@ -342,6 +363,7 @@ def main() -> int:
         commands = torch.stack(command_samples)
         actions = torch.stack(action_samples)
         rewards = torch.stack(reward_samples)
+        torques = torch.stack(torque_samples)
         displacement = robot.data.root_pos_w[:, :2] - start_pos
         episode_seconds = args.steps * base_env.step_dt
 
@@ -354,6 +376,13 @@ def main() -> int:
         cmd_x_mean, cmd_x_std = mean_std(commands[:, :, 0])
         reward_mean, reward_std = mean_std(rewards)
         action_abs_mean, action_abs_std = mean_std(torch.abs(actions))
+        torque_abs_mean, torque_abs_std = mean_std(torch.abs(torques))
+        cenet_abs_mean = None
+        cenet_abs_max = None
+        if cenet_samples:
+            cenet_values = torch.stack(cenet_samples)
+            cenet_abs_mean = round(float(torch.abs(cenet_values).mean().item()), 6)
+            cenet_abs_max = round(float(torch.abs(cenet_values).max().item()), 6)
         foot_diagnostics = {}
         base_height_diagnostics = {}
         joint_limit_diagnostics = {}
@@ -466,6 +495,11 @@ def main() -> int:
                 "reward_std": round(reward_std, 4),
                 "action_abs_mean": round(action_abs_mean, 4),
                 "action_abs_std": round(action_abs_std, 4),
+                "torque_abs_mean": round(torque_abs_mean, 4),
+                "torque_abs_std": round(torque_abs_std, 4),
+                "torque_abs_max": round(float(torch.abs(torques).max().item()), 4),
+                "cenet_abs_mean": cenet_abs_mean,
+                "cenet_abs_max": cenet_abs_max,
                 "done_rate_per_step_env": round(done_rate, 6),
                 "envs_with_done": envs_with_done,
                 "done_by_terrain_level": done_by_level,

@@ -33,6 +33,10 @@ class DreamWaQPPO(PPO):
         adaboot_max_probability: float = 1.0,
         **kwargs: Any,
     ) -> None:
+        kwargs.pop("share_cnn_encoders", None)
+        optimizer = kwargs.pop("optimizer", "adam")
+        if optimizer != "adam":
+            raise ValueError(f"RSL-RL 3.0.1 DreamWaQPPO only supports optimizer='adam', got {optimizer!r}")
         super().__init__(*args, **kwargs)
         self.cenet_estimation_coef = float(cenet_estimation_coef)
         self.cenet_reconstruction_coef = float(cenet_reconstruction_coef)

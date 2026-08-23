@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     import torch
@@ -13,6 +14,17 @@ except ModuleNotFoundError:
 
 @unittest.skipIf(torch is None or TensorDict is None, "torch/tensordict are not installed in this Python env")
 class DreamWaQModelTest(unittest.TestCase):
+    def test_ppo_filters_only_known_isaaclab_51_rsl3_compatibility_fields(self) -> None:
+        from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO, PPO
+
+        policy = object()
+        with patch.object(PPO, "__init__", return_value=None) as base_init:
+            DreamWaQPPO(policy, share_cnn_encoders=False, optimizer="adam", learning_rate=1.0e-3)
+
+        base_init.assert_called_once_with(policy, learning_rate=1.0e-3)
+        with self.assertRaises(ValueError):
+            DreamWaQPPO(object(), optimizer="sgd")
+
     def test_model_998_checkpoint_contract(self) -> None:
         from training.validate_a1_pace_dreamwaq import validate_checkpoint
 
