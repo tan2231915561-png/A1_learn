@@ -2047,3 +2047,23 @@ gym.register(
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1StairClimbFlatEdgeFrontFootOnlyX058X068PPORunnerCfg",
     },
 )
+
+
+_PACE_DREAMWAQ_TASKS = (
+    ("FlatStart", "GogoA1PaceDreamWaQFlatStartEnvCfg", "GogoA1PaceDreamWaQFlatStartPPORunnerCfg"),
+    ("Forward", "GogoA1PaceDreamWaQForwardEnvCfg", "GogoA1PaceDreamWaQForwardPPORunnerCfg"),
+    ("MidRough", "GogoA1PaceDreamWaQMidRoughEnvCfg", "GogoA1PaceDreamWaQMidRoughPPORunnerCfg"),
+    ("RoughGeo", "GogoA1PaceDreamWaQRoughGeoEnvCfg", "GogoA1PaceDreamWaQRoughGeoPPORunnerCfg"),
+)
+
+for stage, env_cfg, runner_cfg in _PACE_DREAMWAQ_TASKS:
+    for play_suffix, env_suffix in (("", ""), ("-Play", "_PLAY")):
+        gym.register(
+            id=f"Gogo-A1-PACE-DreamWaQ-{stage}{play_suffix}-v0",
+            entry_point="isaaclab.envs:ManagerBasedRLEnv",
+            disable_env_checker=True,
+            kwargs={
+                "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_env_cfg:{env_cfg}{env_suffix}",
+                "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:{runner_cfg}",
+            },
+        )

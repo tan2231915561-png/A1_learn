@@ -629,6 +629,26 @@ class GogoA1DreamWaQFlatStartPPORunnerCfg(GogoA1DreamWaQForwardPPORunnerCfg):
 
 
 @configclass
+class GogoA1PaceDreamWaQFlatStartPPORunnerCfg(GogoA1DreamWaQFlatStartPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_flat_start_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQForwardPPORunnerCfg(GogoA1DreamWaQForwardPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_forward_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQMidRoughPPORunnerCfg(GogoA1DreamWaQMidRoughPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_midrough_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQRoughGeoPPORunnerCfg(GogoA1DreamWaQRoughGeoPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_roughgeo_v0"
+
+
+@configclass
 class GogoA1FlatFastElegantPPORunnerCfg(GogoA1FlatStudentPPORunnerCfg):
     num_steps_per_env = 32
     max_iterations = 5000

@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import unittest
 
+import gymnasium as gym
+
 
 SNAPSHOT_ROOT = Path(r"D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\snapshot")
 PACE_ROOT = SNAPSHOT_ROOT / "pace-sim2real"
@@ -20,6 +22,12 @@ from isaaclab_ext.a1_locomotion.pace_dreamwaq_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQForwardEnvCfg,
     GogoA1PaceDreamWaQMidRoughEnvCfg,
     GogoA1PaceDreamWaQRoughGeoEnvCfg,
+)
+from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (  # noqa: E402
+    GogoA1PaceDreamWaQFlatStartPPORunnerCfg,
+    GogoA1PaceDreamWaQForwardPPORunnerCfg,
+    GogoA1PaceDreamWaQMidRoughPPORunnerCfg,
+    GogoA1PaceDreamWaQRoughGeoPPORunnerCfg,
 )
 
 
@@ -53,6 +61,33 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.scene.terrain.terrain_type, "generator")
         self.assertIsNotNone(cfg.scene.terrain.terrain_generator)
         self.assertTrue(cfg.scene.terrain.terrain_generator.curriculum)
+
+    def test_all_train_and_play_tasks_are_registered_to_pace_configs(self) -> None:
+        expected = {
+            "Gogo-A1-PACE-DreamWaQ-FlatStart-v0": "GogoA1PaceDreamWaQFlatStartEnvCfg",
+            "Gogo-A1-PACE-DreamWaQ-FlatStart-Play-v0": "GogoA1PaceDreamWaQFlatStartEnvCfg_PLAY",
+            "Gogo-A1-PACE-DreamWaQ-Forward-v0": "GogoA1PaceDreamWaQForwardEnvCfg",
+            "Gogo-A1-PACE-DreamWaQ-Forward-Play-v0": "GogoA1PaceDreamWaQForwardEnvCfg_PLAY",
+            "Gogo-A1-PACE-DreamWaQ-MidRough-v0": "GogoA1PaceDreamWaQMidRoughEnvCfg",
+            "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0": "GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY",
+            "Gogo-A1-PACE-DreamWaQ-RoughGeo-v0": "GogoA1PaceDreamWaQRoughGeoEnvCfg",
+            "Gogo-A1-PACE-DreamWaQ-RoughGeo-Play-v0": "GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY",
+        }
+
+        for task_id, env_class in expected.items():
+            spec = gym.spec(task_id)
+            self.assertEqual(spec.kwargs["env_cfg_entry_point"], f"isaaclab_ext.a1_locomotion.pace_dreamwaq_env_cfg:{env_class}")
+
+    def test_pace_runner_aliases_use_separate_experiment_names(self) -> None:
+        expected = {
+            GogoA1PaceDreamWaQFlatStartPPORunnerCfg: "gogo_a1_pace_dreamwaq_flat_start_v0",
+            GogoA1PaceDreamWaQForwardPPORunnerCfg: "gogo_a1_pace_dreamwaq_forward_v0",
+            GogoA1PaceDreamWaQMidRoughPPORunnerCfg: "gogo_a1_pace_dreamwaq_midrough_v0",
+            GogoA1PaceDreamWaQRoughGeoPPORunnerCfg: "gogo_a1_pace_dreamwaq_roughgeo_v0",
+        }
+
+        for runner_type, experiment_name in expected.items():
+            self.assertEqual(runner_type().experiment_name, experiment_name)
 
     def test_roughgeo_keeps_full_dreamwaq_terrain(self) -> None:
         cfg = GogoA1PaceDreamWaQRoughGeoEnvCfg()
