@@ -296,7 +296,7 @@ class DreamWaQInferenceActor(nn.Module):
         history = self._reorder_history_for_export(history)
         current_obs = history[:, -self.obs_dim :]
         velocity, context = self.cenet.infer(history, current_obs)
-        return self.actor_core(current_obs, velocity, context)
+        return torch.clamp(torch.nan_to_num(self.actor_core(current_obs, velocity, context)), min=-20.0, max=20.0)
 
     def _reorder_history_for_export(self, history: torch.Tensor) -> torch.Tensor:
         if self._term_dims_tensor.numel() == 0 or history.dim() != 2:
@@ -537,7 +537,8 @@ class DreamWaQActorCritic(nn.Module):
             velocity = torch.where(use_estimator_mask.to(torch.bool), velocity, privileged_velocity)
         self._last_cenet_output = cenet_output
         self._last_actor_input = {"current_obs": current_obs, "velocity": velocity, "context": cenet_output.context}
-        return self._actor_core(current_obs, velocity, cenet_output.context)
+        mean = self._actor_core(current_obs, velocity, cenet_output.context)
+        return torch.clamp(torch.nan_to_num(mean), min=-20.0, max=20.0)
 
     def cenet_loss(
         self,
@@ -604,10 +605,13 @@ class DreamWaQActorCritic(nn.Module):
             self.critic_obs_normalizer.update(self.get_critic_obs(obs))
 
     def _update_distribution(self, mean: torch.Tensor) -> None:
+        mean = torch.clamp(torch.nan_to_num(mean), min=-20.0, max=20.0)
         if self.noise_std_type == "scalar":
-            std = self.std.expand_as(mean)
+            raw_std = torch.nan_to_num(self.std, nan=1.0e-4, posinf=2.0, neginf=-2.0)
+            std = torch.clamp(torch.abs(raw_std), min=1.0e-4, max=2.0).expand_as(mean)
         elif self.noise_std_type == "log":
-            std = torch.exp(self.log_std).expand_as(mean)
+            log_std = torch.nan_to_num(self.log_std, nan=-9.21, posinf=0.69, neginf=-9.21)
+            std = torch.exp(torch.clamp(log_std, min=-9.21, max=0.69)).expand_as(mean)
         else:
             raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
         self.distribution = Normal(mean, std)

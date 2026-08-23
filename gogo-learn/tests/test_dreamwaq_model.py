@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 try:
     import torch
@@ -12,6 +13,68 @@ except ModuleNotFoundError:
 
 @unittest.skipIf(torch is None or TensorDict is None, "torch/tensordict are not installed in this Python env")
 class DreamWaQModelTest(unittest.TestCase):
+    def test_model_998_checkpoint_contract(self) -> None:
+        from training.validate_a1_pace_dreamwaq import validate_checkpoint
+
+        checkpoint = Path(
+            r"D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\snapshot\IsaacLab\logs\rsl_rl"
+            r"\a1_pace_dreamwaq_midrough_train"
+            r"\2026-08-13_18-32-29_a1_pace_dreamwaq_midrough_from_flatstart_b2a0b709_2048e_500it"
+            r"\model_998.pt"
+        )
+
+        report = validate_checkpoint(checkpoint)
+
+        self.assertEqual(report["sha256"], "e4d829c9b21ed35b662b09b05c74f4551860057a0cfc2cf8a186070df6938b18")
+        self.assertEqual(report["iteration"], 998)
+        self.assertEqual(report["cenet_shapes"], [[128, 225], [64, 128], [35, 64]])
+        self.assertEqual(report["actor_input_shape"], [512, 64])
+        self.assertEqual(report["critic_input_shape"], [512, 235])
+        self.assertGreater(report["optimizer_state_count"], 0)
+
+    def _make_actor_critic(self, *, noise_std_type: str = "scalar"):
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        obs = TensorDict(
+            {"policy": torch.zeros(2, 225), "critic": torch.zeros(2, 235)},
+            batch_size=[2],
+        )
+        return DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            current_obs_dim=45,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+            noise_std_type=noise_std_type,
+        )
+
+    def test_distribution_sanitizes_nonfinite_mean_and_scalar_std(self) -> None:
+        actor_critic = self._make_actor_critic()
+        mean = torch.tensor([[float("nan"), float("inf"), -float("inf"), 100.0] + [0.0] * 8] * 2)
+        actor_critic.std.data[:4] = torch.tensor([float("nan"), float("inf"), -3.0, 0.0])
+
+        actor_critic._update_distribution(mean)
+
+        self.assertTrue(torch.isfinite(actor_critic.distribution.mean).all())
+        self.assertTrue((actor_critic.distribution.mean.abs() <= 20.0).all())
+        self.assertTrue(torch.isfinite(actor_critic.distribution.stddev).all())
+        self.assertTrue((actor_critic.distribution.stddev >= 1.0e-4).all())
+        self.assertTrue((actor_critic.distribution.stddev <= 2.0).all())
+
+    def test_distribution_sanitizes_nonfinite_log_std(self) -> None:
+        actor_critic = self._make_actor_critic(noise_std_type="log")
+        actor_critic.log_std.data[:3] = torch.tensor([float("nan"), float("inf"), -float("inf")])
+
+        actor_critic._update_distribution(torch.zeros(2, 12))
+
+        self.assertTrue(torch.isfinite(actor_critic.distribution.stddev).all())
+        self.assertTrue((actor_critic.distribution.stddev >= 1.0e-4).all())
+        self.assertTrue((actor_critic.distribution.stddev <= 2.0).all())
+
     def test_cenet_shapes_and_loss(self) -> None:
         from gogo_learn.dreamwaq.model import ContextAidedEstimator
 
