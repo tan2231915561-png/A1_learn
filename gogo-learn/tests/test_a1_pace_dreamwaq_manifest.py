@@ -29,6 +29,29 @@ def load_manifest_module():
 
 
 class PaceDreamWaQManifestTest(unittest.TestCase):
+    def test_windows_launchers_lock_artifacts_and_disable_external_latency(self) -> None:
+        repository_root = Path(__file__).resolve().parents[2]
+        launchers = {
+            "run_windows_pace_dreamwaq_play.cmd": "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0",
+            "run_windows_pace_dreamwaq_train.cmd": "Gogo-A1-PACE-DreamWaQ-MidRough-v0",
+        }
+
+        for launcher_name, task_id in launchers.items():
+            source = (repository_root / launcher_name).read_text(encoding="utf-8")
+            self.assertIn(task_id, source)
+            self.assertIn("rsl_rl_3_0_1", source)
+            self.assertIn("model_998.pt", source)
+            self.assertIn("mean_199.pt", source)
+            self.assertIn("pace_actuator.py", source)
+            self.assertIn('set "GOGO_A1_LATENCY_MODEL=0"', source)
+
+    def test_manifest_pace_tasks_are_distinct_from_legacy_pace_tasks(self) -> None:
+        from training.isaaclab_train import _is_manifest_pace_dreamwaq_task
+
+        self.assertTrue(_is_manifest_pace_dreamwaq_task("Gogo-A1-PACE-DreamWaQ-MidRough-v0"))
+        self.assertFalse(_is_manifest_pace_dreamwaq_task("Gogo-A1-PACE-Flat-Robust-v0"))
+        self.assertFalse(_is_manifest_pace_dreamwaq_task("Gogo-A1-DreamWaQ-MidRough-v0"))
+
     def test_snapshot_manifest_and_mean_are_exact(self) -> None:
         module = load_manifest_module()
 

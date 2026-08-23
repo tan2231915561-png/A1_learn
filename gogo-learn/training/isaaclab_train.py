@@ -39,6 +39,10 @@ def _is_gogo_a1_motor_task(task: str | None) -> bool:
     return str(task or "").startswith(("Gogo-A1-Flat", "Gogo-A1-PACE"))
 
 
+def _is_manifest_pace_dreamwaq_task(task: str | None) -> bool:
+    return str(task or "").startswith("Gogo-A1-PACE-DreamWaQ-")
+
+
 def _gogo_get_joint_pos_action_term(env):
     action_manager = env.unwrapped.action_manager
     try:
@@ -59,9 +63,11 @@ def _gogo_verify_a1_motor_runtime(env, task: str | None) -> None:
     actuator = robot.actuators.get("base_legs")
     actuator_name = actuator.__class__.__name__ if actuator is not None else "<missing>"
     is_pace = str(task or "").startswith("Gogo-A1-PACE")
-    if is_pace and actuator_name != "PaceBiasedDCMotor":
-        raise RuntimeError(f"A1 PACE motor task must use PaceBiasedDCMotor base_legs, got {actuator_name}")
-    if actuator_name not in {"DCMotor", "PaceBiasedDCMotor"}:
+    is_manifest_pace = _is_manifest_pace_dreamwaq_task(task)
+    expected_pace_actuator = "PaceDCMotor" if is_manifest_pace else "PaceBiasedDCMotor"
+    if is_pace and actuator_name != expected_pace_actuator:
+        raise RuntimeError(f"A1 PACE motor task must use {expected_pace_actuator} base_legs, got {actuator_name}")
+    if actuator_name not in {"DCMotor", "PaceBiasedDCMotor", "PaceDCMotor"}:
         raise RuntimeError(f"A1 motor latency task must use a DCMotor-compatible base_legs actuator, got {actuator_name}")
 
     if is_pace:
@@ -79,11 +85,11 @@ def _gogo_verify_a1_motor_runtime(env, task: str | None) -> None:
         decimation = int(getattr(unwrapped.cfg, "decimation", 1))
         max_command_delay_ms = max(0.0, float(os.environ.get("GOGO_A1_MAX_COMMAND_DELAY_MS", "7.0")))
         max_command_delay_steps = min(max(0, int(round(max_command_delay_ms / sim_dt_ms))), max(0, decimation - 1))
-        fitted_delay = float(getattr(unwrapped.cfg, "pace_delay_steps_continuous", float("nan")))
+        fitted_delay = "internal" if is_manifest_pace else f"{float(getattr(unwrapped.cfg, 'pace_delay_steps_continuous', float('nan'))):.3f} sim steps"
         print(
             "[INFO] Verified A1 PACE runtime: "
             f"actuator={actuator_name}, action_joint_order=PACE, "
-            f"fitted_delay={fitted_delay:.3f} sim steps, "
+            f"fitted_delay={fitted_delay}, "
             f"command_latency_randomization=0..{max_command_delay_steps} sim steps, "
             "encoder_bias_runtime_mode=actuator_pd",
             flush=True,
@@ -543,7 +549,9 @@ if __name__ == "__main__":
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n",
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n"
         "    if _is_gogo_a1_motor_task(args_cli.task):\n"
-        "        if str(args_cli.task or \"\").startswith(\"Gogo-A1-PACE\"):\n"
+        "        if _is_manifest_pace_dreamwaq_task(args_cli.task):\n"
+        "            os.environ[\"GOGO_A1_LATENCY_MODEL\"] = \"0\"\n"
+        "        elif str(args_cli.task or \"\").startswith(\"Gogo-A1-PACE\"):\n"
         "            os.environ.setdefault(\"GOGO_A1_MAX_COMMAND_DELAY_MS\", os.environ.get(\"A1_PACE_COMMAND_DELAY_MS\", \"7.0\"))\n"
         "            os.environ.setdefault(\"GOGO_A1_MAX_SENSOR_DELAY_MS\", os.environ.get(\"A1_PACE_SENSOR_DELAY_MS\", \"0.0\"))\n"
         "        _gogo_verify_a1_motor_runtime(env, args_cli.task)\n"
@@ -597,6 +605,7 @@ if __name__ == "__main__":
         "__package__": None,
         "_gogo_configure_a1_sensor_noise_and_friction": _gogo_configure_a1_sensor_noise_and_friction,
         "_is_gogo_a1_motor_task": _is_gogo_a1_motor_task,
+        "_is_manifest_pace_dreamwaq_task": _is_manifest_pace_dreamwaq_task,
         "_gogo_verify_a1_motor_runtime": _gogo_verify_a1_motor_runtime,
         "_gogo_install_a1_motor_latency_model": _gogo_install_a1_motor_latency_model,
         "_gogo_install_dog_servo_dc_action_model": _gogo_install_dog_servo_dc_action_model,

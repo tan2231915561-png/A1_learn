@@ -22,7 +22,7 @@ if __name__ == "__main__":
         "# PLACEHOLDER: Extension template (do not remove this comment)",
         "import isaaclab_ext.a1_locomotion  # noqa: F401\n"
         "from gogo_learn.joint_recording import JointTorqueVelocityCsvRecorder, default_joint_record_path, parse_env_id_list\n"
-        "from training.isaaclab_train import _gogo_install_a1_motor_latency_model, _gogo_verify_a1_motor_runtime, _is_gogo_a1_motor_task\n"
+        "from training.isaaclab_train import _gogo_install_a1_motor_latency_model, _gogo_verify_a1_motor_runtime, _is_gogo_a1_motor_task, _is_manifest_pace_dreamwaq_task\n"
         "# PLACEHOLDER: Extension template (do not remove this comment)",
         1,
     )
@@ -30,7 +30,9 @@ if __name__ == "__main__":
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n",
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n"
         "    if _is_gogo_a1_motor_task(args_cli.task):\n"
-        "        if str(args_cli.task or \"\").startswith(\"Gogo-A1-PACE\"):\n"
+        "        if _is_manifest_pace_dreamwaq_task(args_cli.task):\n"
+        "            os.environ[\"GOGO_A1_LATENCY_MODEL\"] = \"0\"\n"
+        "        elif str(args_cli.task or \"\").startswith(\"Gogo-A1-PACE\"):\n"
         "            os.environ.setdefault(\"GOGO_A1_MAX_COMMAND_DELAY_MS\", os.environ.get(\"A1_PACE_COMMAND_DELAY_MS\", \"7.0\"))\n"
         "            os.environ.setdefault(\"GOGO_A1_MAX_SENSOR_DELAY_MS\", os.environ.get(\"A1_PACE_SENSOR_DELAY_MS\", \"0.0\"))\n"
         "        _gogo_verify_a1_motor_runtime(env, args_cli.task)\n"
