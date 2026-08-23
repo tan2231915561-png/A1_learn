@@ -1,3 +1,10 @@
+"""DreamWaQ 网络。
+
+数据主路径：225D 历史本体观测 -> CENet(速度 3D + 环境上下文 16D)
+-> Actor(当前观测 45D + 3D + 16D) -> 12 个关节动作。
+Critic 额外读取地形高度和真实机体速度，共 235D，仅在训练时使用。
+"""
+
 from __future__ import annotations
 
 from typing import Any, NamedTuple, NoReturn
@@ -61,6 +68,8 @@ def adaboot_probability(values: torch.Tensor) -> torch.Tensor:
 
 
 class CENetOutput(NamedTuple):
+    """CENet 的完整训练输出；部署时只使用 velocity 和 context。"""
+
     velocity: torch.Tensor
     context: torch.Tensor
     reconstructed_next_obs: torch.Tensor
@@ -108,6 +117,7 @@ class ContextAidedEstimator(nn.Module):
         current_obs: torch.Tensor | None = None,
         force_sample: bool = False,
     ) -> CENetOutput:
+        # 训练路径保留均值/方差和重建结果，用于速度监督、VAE KL 和下一观测重建。
         flat_history = self.flatten_history(obs_history)
         if current_obs is None:
             current_obs = flat_history[:, -self.obs_dim :]
@@ -154,6 +164,8 @@ class ContextAidedEstimator(nn.Module):
         )
 
     def infer(self, obs_history: torch.Tensor, current_obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """部署路径：使用确定性均值，避免采样噪声造成步态抖动。"""
+
         encoded = self.encoder(obs_history)
         velocity, _, latent_stats = self._split_encoded(encoded)
         latent_mu, _ = latent_stats.chunk(2, dim=-1)
@@ -500,11 +512,15 @@ class DreamWaQActorCritic(nn.Module):
         return self.distribution.entropy().sum(dim=-1)
 
     def act(self, obs: TensorDict, **kwargs: dict[str, Any]) -> torch.Tensor:
+        """训练时从高斯策略采样动作。"""
+
         mean = self.compute_action_mean(obs, deterministic_cenet=False, **kwargs)
         self._update_distribution(mean)
         return self.distribution.sample()
 
     def act_inference(self, obs: TensorDict) -> torch.Tensor:
+        """推理时直接返回确定性动作均值。"""
+
         return self.compute_action_mean(obs, deterministic_cenet=True)
 
     def evaluate(self, obs: TensorDict, **kwargs: dict[str, Any]) -> torch.Tensor:
@@ -521,6 +537,7 @@ class DreamWaQActorCritic(nn.Module):
         **kwargs: dict[str, Any],
     ) -> torch.Tensor:
         del kwargs
+        # Isaac Lab 按 observation term 存历史；CENet 需要按时间帧排列。
         history = self.reorder_history(self.get_actor_history(obs))
         history = self.actor_obs_normalizer(history)
         current_obs = self.get_current_actor_obs(obs, history)
@@ -530,6 +547,7 @@ class DreamWaQActorCritic(nn.Module):
             cenet_output = self.cenet.deterministic(history, current_obs)
         velocity = cenet_output.velocity
         if privileged_velocity is not None:
+            # AdaBoot 逐环境选择估计速度或 critic 真值速度，使早期训练不过度依赖尚未收敛的 CENet。
             if use_estimator_mask is None:
                 use_estimator_mask = torch.ones(velocity.shape[0], 1, dtype=torch.bool, device=velocity.device)
             elif use_estimator_mask.dim() == 1:
@@ -548,6 +566,8 @@ class DreamWaQActorCritic(nn.Module):
         next_obs: TensorDict | None = None,
         reconstruction_mask: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
+        """计算速度估计、下一观测重建和 VAE KL 三项辅助损失。"""
+
         history = self.reorder_history(self.get_actor_history(obs))
         history = self.actor_obs_normalizer(history)
         current_obs = self.get_current_actor_obs(obs, history)
@@ -605,6 +625,7 @@ class DreamWaQActorCritic(nn.Module):
             self.critic_obs_normalizer.update(self.get_critic_obs(obs))
 
     def _update_distribution(self, mean: torch.Tensor) -> None:
+        # 这里的限幅是数值保险，不是动作关节限位；动作缩放与关节限位由环境 action term 处理。
         mean = torch.clamp(torch.nan_to_num(mean), min=-20.0, max=20.0)
         if self.noise_std_type == "scalar":
             raw_std = torch.nan_to_num(self.std, nan=1.0e-4, posinf=2.0, neginf=-2.0)

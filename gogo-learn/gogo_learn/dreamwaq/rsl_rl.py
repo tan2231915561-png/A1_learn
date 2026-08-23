@@ -1,3 +1,5 @@
+"""把 DreamWaQ 的 CENet/AdaBoot 训练接入开源 RSL-RL PPO。"""
+
 from __future__ import annotations
 
 from collections import deque
@@ -73,12 +75,15 @@ class DreamWaQPPO(PPO):
         )
 
     def act(self, obs):
+        """采集一步：选择速度来源，采样动作，并保存 PPO 所需统计量。"""
+
         if self.policy.is_recurrent:
             self.transition.hidden_states = self.policy.get_hidden_states()
 
         privileged_velocity = None
         use_estimator_mask = None
         if self.adaboot:
+            # 奖励越稳定，使用 CENet 估计速度的概率越高；否则暂时使用 critic 真值速度。
             probability = self._current_adaboot_probability(obs)
             self.adaboot_probability_value = probability
             privileged_velocity = self.policy.get_critic_velocity_target(obs)
@@ -100,11 +105,15 @@ class DreamWaQPPO(PPO):
         return self.transition.actions
 
     def process_env_step(self, obs, rewards, dones, extras):
+        """在基类写入 rollout 前保存下一观测，供 CENet 重建目标使用。"""
+
         self._record_episode_rewards(rewards, dones)
         self.transition.next_observations = obs
         super().process_env_step(obs, rewards, dones, extras)
 
     def update(self) -> dict[str, float]:
+        """联合更新 PPO 与 CENet；一个 optimizer 同时更新 actor、critic 和 estimator。"""
+
         mean_value_loss = 0.0
         mean_surrogate_loss = 0.0
         mean_entropy = 0.0
@@ -193,6 +202,7 @@ class DreamWaQPPO(PPO):
             else:
                 value_loss = (returns_batch - value_batch).pow(2).mean()
 
+            # 标准 PPO 目标：策略裁剪损失 + value 损失 - 探索熵。
             loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
 
             target_velocity = self.policy.get_critic_velocity_target(obs_batch)
@@ -209,6 +219,7 @@ class DreamWaQPPO(PPO):
                 next_obs=reconstruction_next_obs,
                 reconstruction_mask=reconstruction_mask,
             )
+            # DreamWaQ 辅助目标随后加到同一次反向传播中。
             weighted_cenet_loss = (
                 self.cenet_estimation_coef * cenet_losses["estimation"]
                 + self.cenet_reconstruction_coef * cenet_losses["reconstruction"]

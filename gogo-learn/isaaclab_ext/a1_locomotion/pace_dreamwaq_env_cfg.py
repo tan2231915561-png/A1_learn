@@ -33,11 +33,14 @@ def _required_environment_path(name: str) -> Path:
 
 
 def _apply_pace_fitted_actuator(cfg: Any) -> None:
+    """用授权 PACE 拟合结果替换 A1 电机，并锁定训练时序。"""
+
     actuator, evidence = load_fitted_a1_actuator(
         _required_environment_path("A1_PACE_FIT_MANIFEST"),
         pace_repository_root=_required_environment_path("A1_PACE_REPOSITORY_ROOT"),
     )
     cfg.scene.robot.actuators = {"base_legs": actuator}
+    # PACE 延迟以 2 ms 物理步为单位在电机内部处理；此处不能再叠加外部延迟。
     cfg.sim.dt = PACE_SIM_DT
     cfg.decimation = PACE_CONTROL_DECIMATION
     cfg.sim.render_interval = cfg.decimation
@@ -53,6 +56,8 @@ def _apply_pace_fitted_actuator(cfg: Any) -> None:
 
 
 def _apply_pace_terrain_play_settings(cfg: Any, *, grid_size: int) -> None:
+    """保留复杂地形用于观察，但关闭训练课程和随机扰动。"""
+
     cfg.scene.num_envs = 50
     cfg.scene.env_spacing = 2.5
     cfg.scene.terrain.max_init_terrain_level = None

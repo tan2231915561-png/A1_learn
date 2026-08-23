@@ -160,11 +160,12 @@ def _validate_manifest(manifest: Mapping[str, Any]) -> tuple[str, str, str, tupl
 def load_fitted_a1_evidence(
     fit_manifest_path: Path, *, pace_repository_root: Path
 ) -> A1PaceActuatorEvidence:
-    """Strict-load and hash-check the exact A1 PACE mean named by a manifest."""
+    """严格加载授权 manifest 及其指定的 A1 PACE mean，任一哈希变化都拒绝。"""
 
     manifest_path = Path(fit_manifest_path).resolve()
     pace_root = Path(pace_repository_root).resolve()
     _configure_pace_package(pace_root)
+    # 不能只相信 manifest 内部字段，否则一个自洽但未经授权的拟合结果也会被加载。
     observed_manifest_sha256 = _sha256(manifest_path)
     if observed_manifest_sha256 != EXPECTED_FIT_MANIFEST_SHA256:
         raise ValueError("fit manifest SHA does not match the authorized PACE artifact")
