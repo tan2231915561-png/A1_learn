@@ -3819,6 +3819,16 @@ class GogoA1DreamWaQFlatStartEnvCfg(GogoA1DreamWaQForwardEnvCfg):
         self.rewards.joint_power.weight = -2.0e-5
         self.rewards.action_smoothness.weight = -0.01
         self.rewards.power_distribution.weight = -1.0e-5
+        self.rewards.pace_planar_velocity_progress = RewTerm(
+            func=gogo_mdp.commanded_planar_velocity_reward,
+            weight=0.20,
+            params={"command_name": "base_velocity", "min_command_norm": 0.05, "max_speed": 0.65},
+        )
+        self.rewards.pace_yaw_velocity_progress = RewTerm(
+            func=gogo_mdp.commanded_yaw_velocity_reward,
+            weight=0.10,
+            params={"command_name": "base_velocity", "min_command_abs": 0.05, "max_yaw_rate": 0.10},
+        )
         self.rewards.forward_velocity.weight = 0.0
         self.rewards.forward_velocity.params["max_speed"] = 0.65
         self.rewards.commanded_stuck.weight = 0.0

@@ -63,6 +63,15 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.rewards.commanded_stuck.params["min_command_x"], 0.18)
         self.assertEqual(cfg.rewards.commanded_stuck.params["min_speed_x"], 0.06)
 
+    def test_flatstart_has_continuous_planar_and_yaw_velocity_progress_rewards(self) -> None:
+        cfg = GogoA1PaceDreamWaQFlatStartEnvCfg()
+
+        self.assertEqual(cfg.rewards.pace_planar_velocity_progress.weight, 0.20)
+        self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.weight, 0.10)
+        self.assertEqual(cfg.rewards.pace_planar_velocity_progress.params["max_speed"], 0.65)
+        self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.params["max_yaw_rate"], 0.10)
+        self.assertEqual(cfg.rewards.commanded_stuck.weight, 0.0)
+
     def assert_pace_contract(self, cfg) -> None:
         self.assertAlmostEqual(cfg.sim.dt, 0.002, places=12)
         self.assertEqual(cfg.decimation, 10)
