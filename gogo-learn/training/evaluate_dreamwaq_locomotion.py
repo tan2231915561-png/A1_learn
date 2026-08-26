@@ -282,7 +282,7 @@ def main() -> int:
                 if args.sample_actions:
                     actions = policy_nn.act(obs)
                 elif args.privileged_velocity:
-                    privileged_velocity = robot.data.root_lin_vel_b[:, :3].to(agent_cfg.device)
+                    privileged_velocity = policy_nn.get_critic_velocity_target(obs)
                     use_estimator_mask = torch.zeros(
                         privileged_velocity.shape[0],
                         1,

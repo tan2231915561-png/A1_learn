@@ -294,6 +294,7 @@ class DreamWaQInferenceActor(nn.Module):
         self.actor_core = actor_core
         self.obs_dim = int(obs_dim)
         self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
+        self.history_normalizer: nn.Module = nn.Identity()
         self.in_features = self.cenet.obs_dim * self.cenet.history_length
         if self.actor_obs_term_dims is None:
             self.register_buffer("_term_dims_tensor", torch.empty(0, dtype=torch.long), persistent=False)
@@ -306,6 +307,8 @@ class DreamWaQInferenceActor(nn.Module):
 
     def forward(self, history: torch.Tensor) -> torch.Tensor:
         history = self._reorder_history_for_export(history)
+        history_shape = history.shape
+        history = self.history_normalizer(history.reshape(-1, self.obs_dim)).reshape(history_shape)
         current_obs = history[:, -self.obs_dim :]
         velocity, context = self.cenet.infer(history, current_obs)
         return torch.clamp(torch.nan_to_num(self.actor_core(current_obs, velocity, context)), min=-20.0, max=20.0)
@@ -473,9 +476,13 @@ class DreamWaQActorCritic(nn.Module):
         if actor_obs_normalization:
             if EmpiricalNormalization is None:
                 raise ModuleNotFoundError("rsl_rl is required for actor observation normalization")
-            self.actor_obs_normalizer = EmpiricalNormalization(self.current_obs_dim)
+            self.actor_history_normalizer = EmpiricalNormalization(self.current_obs_dim)
         else:
-            self.actor_obs_normalizer = nn.Identity()
+            self.actor_history_normalizer = nn.Identity()
+        # Isaac Lab's generic exporter applies this before the 225D actor input.
+        # DreamWaQ normalization must happen after history reordering, inside actor.
+        self.actor_obs_normalizer = nn.Identity()
+        self.actor.history_normalizer = self.actor_history_normalizer
         if critic_obs_normalization:
             if EmpiricalNormalization is None:
                 raise ModuleNotFoundError("rsl_rl is required for critic observation normalization")
@@ -606,7 +613,7 @@ class DreamWaQActorCritic(nn.Module):
         """Apply one shared per-feature normalizer to every frame in the history window."""
         original_shape = history.shape
         frames = history.reshape(-1, self.current_obs_dim)
-        return self.actor_obs_normalizer(frames).reshape(original_shape)
+        return self.actor_history_normalizer(frames).reshape(original_shape)
 
     def get_next_obs_target_from_history(self, history: torch.Tensor) -> torch.Tensor:
         return history[:, -self.current_obs_dim :]
@@ -639,7 +646,7 @@ class DreamWaQActorCritic(nn.Module):
     def update_normalization(self, obs: TensorDict) -> None:
         if self.actor_obs_normalization:
             history = self.reorder_history(self.get_actor_history(obs)).reshape(-1, self.current_obs_dim)
-            self.actor_obs_normalizer.update(history)
+            self.actor_history_normalizer.update(history)
         if self.critic_obs_normalization:
             self.critic_obs_normalizer.update(self.get_critic_obs(obs))
         if self.velocity_target_normalization:

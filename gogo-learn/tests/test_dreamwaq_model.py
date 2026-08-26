@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +15,15 @@ except ModuleNotFoundError:
 
 @unittest.skipIf(torch is None or TensorDict is None, "torch/tensordict are not installed in this Python env")
 class DreamWaQModelTest(unittest.TestCase):
+    def test_evaluator_privileged_velocity_uses_policy_target_coordinates(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+        privileged_branch = evaluator.split("elif args.privileged_velocity:", 1)[1].split("else:", 1)[0]
+
+        self.assertIn("policy_nn.get_critic_velocity_target(obs)", privileged_branch)
+        self.assertNotIn("robot.data.root_lin_vel_b", privileged_branch)
+
     def test_ppo_filters_only_known_isaaclab_51_rsl3_compatibility_fields(self) -> None:
         from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO, PPO
 
@@ -92,9 +102,33 @@ class DreamWaQModelTest(unittest.TestCase):
         ordered_history = actor_critic.reorder_history(obs["policy"])
         normalized = actor_critic.normalize_actor_history(ordered_history).reshape(2, 5, 45)
 
-        self.assertEqual(tuple(actor_critic.actor_obs_normalizer.mean.shape), (45,))
-        self.assertEqual(int(actor_critic.actor_obs_normalizer.count), 10)
+        self.assertEqual(tuple(actor_critic.actor_history_normalizer.mean.shape), (45,))
+        self.assertEqual(int(actor_critic.actor_history_normalizer.count), 10)
         self.assertTrue(torch.allclose(normalized.reshape(-1, 45).mean(dim=0), torch.zeros(45), atol=1.0e-5))
+
+    def test_online_rms_exporter_matches_policy_inference(self) -> None:
+        exporter_path = Path(r"D:\NVIDIA\IsaacLab\source\isaaclab_rl\isaaclab_rl\rsl_rl\exporter.py")
+        spec = importlib.util.spec_from_file_location("isaaclab_rsl_exporter_under_test", exporter_path)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        exporter_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter_module)
+
+        actor_critic = self._make_actor_critic(actor_obs_normalization=True)
+        policy_history = torch.randn(8, 225)
+        obs = TensorDict(
+            {"policy": policy_history, "critic": torch.randn(8, 235)},
+            batch_size=[8],
+        )
+        actor_critic.update_normalization(obs)
+        actor_critic.eval()
+
+        expected = actor_critic.act_inference(obs)
+        exporter = exporter_module._TorchPolicyExporter(actor_critic, normalizer=actor_critic.actor_obs_normalizer)
+        scripted_exporter = torch.jit.script(exporter)
+        actual = scripted_exporter(policy_history)
+
+        self.assertTrue(torch.allclose(actual, expected, atol=1.0e-5, rtol=1.0e-5))
 
     def test_distribution_sanitizes_nonfinite_mean_and_scalar_std(self) -> None:
         actor_critic = self._make_actor_critic()
