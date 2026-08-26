@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 
 WORKTREE = Path(__file__).resolve().parents[1]
 ISAACLAB_PYTHON = Path(r"D:\NVIDIA\env_isaaclab\Scripts\python.exe")
-PLAY_SCRIPT = WORKTREE / "training" / "isaaclab_play.py"
+PLAY_SCRIPT = WORKTREE / "training" / "isaaclab_dreamwaq_teleop_follow.py"
 PACE_TASKS = {
     "FlatStart OnlineRMS GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-v0",
     "MidRough GUI": "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0",
@@ -38,7 +38,7 @@ class InferenceLauncher(tk.Tk):
         frame = ttk.Frame(self, padding=18)
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="DreamWaQ + PACE GUI inference", font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        ttk.Label(frame, text="The selected checkpoint is loaded without resuming training.").pack(anchor="w", pady=(4, 16))
+        ttk.Label(frame, text="Follow camera and keyboard teleoperation; the selected checkpoint is never used for training.").pack(anchor="w", pady=(4, 16))
 
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=4)
