@@ -44,7 +44,7 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertEqual(report["critic_input_shape"], [512, 235])
         self.assertGreater(report["optimizer_state_count"], 0)
 
-    def _make_actor_critic(self, *, noise_std_type: str = "scalar"):
+    def _make_actor_critic(self, *, noise_std_type: str = "scalar", **kwargs):
         from gogo_learn.dreamwaq.model import DreamWaQActorCritic
 
         obs = TensorDict(
@@ -62,7 +62,39 @@ class DreamWaQModelTest(unittest.TestCase):
             actor_hidden_dims=[64],
             critic_hidden_dims=[64],
             noise_std_type=noise_std_type,
+            **kwargs,
         )
+
+    def test_velocity_target_normalization_uses_running_critic_velocity_statistics(self) -> None:
+        actor_critic = self._make_actor_critic(velocity_target_normalization=True)
+        critic = torch.zeros(4, 235)
+        critic[:, 45:48] = torch.tensor(
+            [[1.0, 10.0, -2.0], [2.0, 20.0, -1.0], [3.0, 30.0, 0.0], [4.0, 40.0, 1.0]]
+        )
+        obs = TensorDict({"policy": torch.zeros(4, 225), "critic": critic}, batch_size=[4])
+
+        actor_critic.update_normalization(obs)
+        normalized_target = actor_critic.get_critic_velocity_target(obs)
+
+        self.assertEqual(int(actor_critic.velocity_target_normalizer.count), 4)
+        self.assertTrue(torch.allclose(normalized_target.mean(dim=0), torch.zeros(3), atol=1.0e-5))
+        self.assertTrue(torch.isfinite(normalized_target).all())
+
+    def test_actor_history_normalization_shares_one_45d_statistic_across_frames(self) -> None:
+        actor_critic = self._make_actor_critic(actor_obs_normalization=True)
+        history = torch.arange(2 * 5 * 45, dtype=torch.float32).reshape(2, 5, 45)
+        obs = TensorDict(
+            {"policy": history.reshape(2, 225), "critic": torch.zeros(2, 235)},
+            batch_size=[2],
+        )
+
+        actor_critic.update_normalization(obs)
+        ordered_history = actor_critic.reorder_history(obs["policy"])
+        normalized = actor_critic.normalize_actor_history(ordered_history).reshape(2, 5, 45)
+
+        self.assertEqual(tuple(actor_critic.actor_obs_normalizer.mean.shape), (45,))
+        self.assertEqual(int(actor_critic.actor_obs_normalizer.count), 10)
+        self.assertTrue(torch.allclose(normalized.reshape(-1, 45).mean(dim=0), torch.zeros(45), atol=1.0e-5))
 
     def test_distribution_sanitizes_nonfinite_mean_and_scalar_std(self) -> None:
         actor_critic = self._make_actor_critic()

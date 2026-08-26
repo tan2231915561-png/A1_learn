@@ -2067,3 +2067,27 @@ for stage, env_cfg, runner_cfg in _PACE_DREAMWAQ_TASKS:
                 "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:{runner_cfg}",
             },
         )
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartEnvCfg",
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-FlatStart-FixedScale-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg",
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQFlatStartFixedScalePPORunnerCfg"
+        ),
+    },
+)

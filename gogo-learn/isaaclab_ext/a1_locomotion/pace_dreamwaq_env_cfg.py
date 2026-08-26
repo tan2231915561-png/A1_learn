@@ -84,6 +84,29 @@ class GogoA1PaceDreamWaQFlatStartEnvCfg(GogoA1DreamWaQFlatStartEnvCfg):
 
 
 @configclass
+class GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg(GogoA1PaceDreamWaQFlatStartEnvCfg):
+    """FlatStart ablation using the conventional Legged-Gym fixed observation scales."""
+
+    pace_fit_manifest_path: str = ""
+    pace_fit_manifest_sha256: str = ""
+    pace_mean_path: str = ""
+    pace_mean_sha256: str = ""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        for group in (self.observations.policy, self.observations.critic):
+            group.base_ang_vel.scale = 0.25
+            group.projected_gravity.scale = 1.0
+            group.velocity_commands.scale = (2.0, 2.0, 0.25)
+            group.joint_pos.scale = 1.0
+            group.joint_vel.scale = 0.05
+            group.actions.scale = 1.0
+        self.observations.critic.base_lin_vel.scale = 2.0
+        self.observations.critic.height_scan.scale = 5.0
+        _apply_pace_fitted_actuator(self)
+
+
+@configclass
 class GogoA1PaceDreamWaQFlatStartEnvCfg_PLAY(GogoA1DreamWaQFlatStartEnvCfg_PLAY):
     pace_fit_manifest_path: str = ""
     pace_fit_manifest_sha256: str = ""

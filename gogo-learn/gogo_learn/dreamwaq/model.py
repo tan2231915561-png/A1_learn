@@ -362,6 +362,7 @@ class DreamWaQActorCritic(nn.Module):
         num_actions: int,
         actor_obs_normalization: bool = False,
         critic_obs_normalization: bool = False,
+        velocity_target_normalization: bool = False,
         actor_hidden_dims: tuple[int, ...] | list[int] = (512, 256, 128),
         critic_hidden_dims: tuple[int, ...] | list[int] = (512, 256, 128),
         cenet_encoder_hidden_dims: tuple[int, ...] | list[int] = (128, 64),
@@ -468,10 +469,11 @@ class DreamWaQActorCritic(nn.Module):
 
         self.actor_obs_normalization = actor_obs_normalization
         self.critic_obs_normalization = critic_obs_normalization
+        self.velocity_target_normalization = velocity_target_normalization
         if actor_obs_normalization:
             if EmpiricalNormalization is None:
                 raise ModuleNotFoundError("rsl_rl is required for actor observation normalization")
-            self.actor_obs_normalizer = EmpiricalNormalization(history_dim)
+            self.actor_obs_normalizer = EmpiricalNormalization(self.current_obs_dim)
         else:
             self.actor_obs_normalizer = nn.Identity()
         if critic_obs_normalization:
@@ -480,6 +482,12 @@ class DreamWaQActorCritic(nn.Module):
             self.critic_obs_normalizer = EmpiricalNormalization(num_critic_obs)
         else:
             self.critic_obs_normalizer = nn.Identity()
+        if velocity_target_normalization:
+            if EmpiricalNormalization is None:
+                raise ModuleNotFoundError("rsl_rl is required for velocity target normalization")
+            self.velocity_target_normalizer = EmpiricalNormalization(self.velocity_dim)
+        else:
+            self.velocity_target_normalizer = nn.Identity()
 
         if self.noise_std_type == "scalar":
             self.std = nn.Parameter(init_noise_std * torch.ones(num_actions))
@@ -539,7 +547,7 @@ class DreamWaQActorCritic(nn.Module):
         del kwargs
         # Isaac Lab 按 observation term 存历史；CENet 需要按时间帧排列。
         history = self.reorder_history(self.get_actor_history(obs))
-        history = self.actor_obs_normalizer(history)
+        history = self.normalize_actor_history(history)
         current_obs = self.get_current_actor_obs(obs, history)
         if self.actor_cenet_mode == "sample":
             cenet_output = self.cenet(history, current_obs, force_sample=True)
@@ -569,14 +577,14 @@ class DreamWaQActorCritic(nn.Module):
         """计算速度估计、下一观测重建和 VAE KL 三项辅助损失。"""
 
         history = self.reorder_history(self.get_actor_history(obs))
-        history = self.actor_obs_normalizer(history)
+        history = self.normalize_actor_history(history)
         current_obs = self.get_current_actor_obs(obs, history)
         output = self.cenet(history, current_obs)
         if next_obs is None:
             target_next = self.get_next_obs_target_from_history(history)
         else:
             next_history = self.reorder_history(self.get_actor_history(next_obs))
-            next_history = self.actor_obs_normalizer(next_history)
+            next_history = self.normalize_actor_history(next_history)
             target_next = self.get_current_actor_obs(next_obs, next_history)
         return self.cenet.loss(output, target_velocity, target_next, beta=beta, reconstruction_mask=reconstruction_mask)
 
@@ -594,6 +602,12 @@ class DreamWaQActorCritic(nn.Module):
         """Convert IsaacLab term-major flattened history into frame-major history."""
         return reorder_term_major_history(history, self.history_length, self.current_obs_dim, self.actor_obs_term_dims)
 
+    def normalize_actor_history(self, history: torch.Tensor) -> torch.Tensor:
+        """Apply one shared per-feature normalizer to every frame in the history window."""
+        original_shape = history.shape
+        frames = history.reshape(-1, self.current_obs_dim)
+        return self.actor_obs_normalizer(frames).reshape(original_shape)
+
     def get_next_obs_target_from_history(self, history: torch.Tensor) -> torch.Tensor:
         return history[:, -self.current_obs_dim :]
 
@@ -602,6 +616,10 @@ class DreamWaQActorCritic(nn.Module):
         return torch.cat(obs_list, dim=-1)
 
     def get_critic_velocity_target(self, obs: TensorDict) -> torch.Tensor:
+        target = self.get_raw_critic_velocity_target(obs)
+        return self.velocity_target_normalizer(target)
+
+    def get_raw_critic_velocity_target(self, obs: TensorDict) -> torch.Tensor:
         critic_obs = self.get_critic_obs(obs)
         if self.critic_velocity_slice is None:
             start = self.current_obs_dim
@@ -620,9 +638,12 @@ class DreamWaQActorCritic(nn.Module):
 
     def update_normalization(self, obs: TensorDict) -> None:
         if self.actor_obs_normalization:
-            self.actor_obs_normalizer.update(self.reorder_history(self.get_actor_history(obs)))
+            history = self.reorder_history(self.get_actor_history(obs)).reshape(-1, self.current_obs_dim)
+            self.actor_obs_normalizer.update(history)
         if self.critic_obs_normalization:
             self.critic_obs_normalizer.update(self.get_critic_obs(obs))
+        if self.velocity_target_normalization:
+            self.velocity_target_normalizer.update(self.get_raw_critic_velocity_target(obs))
 
     def _update_distribution(self, mean: torch.Tensor) -> None:
         # 这里的限幅是数值保险，不是动作关节限位；动作缩放与关节限位由环境 action term 处理。

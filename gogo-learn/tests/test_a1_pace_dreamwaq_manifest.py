@@ -51,6 +51,16 @@ class PaceDreamWaQManifestTest(unittest.TestCase):
         self.assertIn('pushd "%GOGO%"', test_source)
         self.assertIn('-m unittest discover -s tests -p "test_*.py"', test_source)
 
+    def test_from_scratch_ab_launcher_cannot_resume_a_checkpoint(self) -> None:
+        repository_root = Path(__file__).resolve().parents[2]
+        source = (repository_root / "run_windows_pace_dreamwaq_ab_from_scratch.cmd").read_text(encoding="utf-8")
+
+        for forbidden in ("model_998.pt", "--resume", "--checkpoint", "GOGO_RESUME_PATH"):
+            self.assertNotIn(forbidden, source)
+        self.assertIn("GOGO_MAX_ITERATIONS=2", source)
+        self.assertIn("FlatStart-OnlineRMS-v0", source)
+        self.assertIn("FlatStart-FixedScale-v0", source)
+
     def test_manifest_pace_tasks_are_distinct_from_legacy_pace_tasks(self) -> None:
         from training.isaaclab_train import _is_manifest_pace_dreamwaq_task
 

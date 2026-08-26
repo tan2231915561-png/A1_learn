@@ -24,16 +24,36 @@ from isaaclab_ext.a1_locomotion.pace_dreamwaq_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY,
     GogoA1PaceDreamWaQRoughGeoEnvCfg,
     GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY,
+    GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg,
 )
 from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQFlatStartPPORunnerCfg,
     GogoA1PaceDreamWaQForwardPPORunnerCfg,
     GogoA1PaceDreamWaQMidRoughPPORunnerCfg,
     GogoA1PaceDreamWaQRoughGeoPPORunnerCfg,
+    GogoA1PaceDreamWaQFlatStartFixedScalePPORunnerCfg,
+    GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg,
 )
 
 
 class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
+    def test_online_rms_and_fixed_scale_ablation_contracts(self) -> None:
+        online = GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg()
+        fixed = GogoA1PaceDreamWaQFlatStartFixedScalePPORunnerCfg()
+        fixed_env = GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg()
+
+        self.assertTrue(online.policy.actor_obs_normalization)
+        self.assertTrue(online.policy.critic_obs_normalization)
+        self.assertTrue(online.policy.velocity_target_normalization)
+        self.assertFalse(fixed.policy.actor_obs_normalization)
+        self.assertFalse(fixed.policy.critic_obs_normalization)
+        self.assertFalse(fixed.policy.velocity_target_normalization)
+        self.assertEqual(fixed_env.observations.policy.base_ang_vel.scale, 0.25)
+        self.assertEqual(fixed_env.observations.policy.velocity_commands.scale, (2.0, 2.0, 0.25))
+        self.assertEqual(fixed_env.observations.policy.joint_vel.scale, 0.05)
+        self.assertEqual(fixed_env.observations.critic.base_lin_vel.scale, 2.0)
+        self.assertEqual(fixed_env.pace_mean_sha256, EXPECTED_MEAN_SHA256)
+
     def assert_pace_contract(self, cfg) -> None:
         self.assertAlmostEqual(cfg.sim.dt, 0.002, places=12)
         self.assertEqual(cfg.decimation, 10)
@@ -74,6 +94,8 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
             "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0": "GogoA1PaceDreamWaQMidRoughEnvCfg_PLAY",
             "Gogo-A1-PACE-DreamWaQ-RoughGeo-v0": "GogoA1PaceDreamWaQRoughGeoEnvCfg",
             "Gogo-A1-PACE-DreamWaQ-RoughGeo-Play-v0": "GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY",
+            "Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-v0": "GogoA1PaceDreamWaQFlatStartEnvCfg",
+            "Gogo-A1-PACE-DreamWaQ-FlatStart-FixedScale-v0": "GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg",
         }
 
         for task_id, env_class in expected.items():

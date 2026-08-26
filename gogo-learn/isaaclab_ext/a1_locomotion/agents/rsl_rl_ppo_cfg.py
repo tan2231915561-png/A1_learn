@@ -18,6 +18,7 @@ class GogoDreamWaQActorCriticCfg(RslRlPpoActorCriticCfg):
     cenet_sample_velocity: bool = False
     cenet_encoder_hidden_dims: list[int] = [128, 64]
     cenet_decoder_hidden_dims: list[int] = [64, 128]
+    velocity_target_normalization: bool = False
 
 
 @configclass
@@ -631,6 +632,26 @@ class GogoA1DreamWaQFlatStartPPORunnerCfg(GogoA1DreamWaQForwardPPORunnerCfg):
 @configclass
 class GogoA1PaceDreamWaQFlatStartPPORunnerCfg(GogoA1DreamWaQFlatStartPPORunnerCfg):
     experiment_name = "gogo_a1_pace_dreamwaq_flat_start_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg(GogoA1PaceDreamWaQFlatStartPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_flat_start_online_rms_v0"
+
+    def __post_init__(self) -> None:
+        self.policy.actor_obs_normalization = True
+        self.policy.critic_obs_normalization = True
+        self.policy.velocity_target_normalization = True
+
+
+@configclass
+class GogoA1PaceDreamWaQFlatStartFixedScalePPORunnerCfg(GogoA1PaceDreamWaQFlatStartPPORunnerCfg):
+    experiment_name = "gogo_a1_pace_dreamwaq_flat_start_fixed_scale_v0"
+
+    def __post_init__(self) -> None:
+        self.policy.actor_obs_normalization = False
+        self.policy.critic_obs_normalization = False
+        self.policy.velocity_target_normalization = False
 
 
 @configclass
