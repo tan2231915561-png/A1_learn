@@ -14,6 +14,7 @@ WORKTREE = Path(__file__).resolve().parents[1]
 ISAACLAB_PYTHON = Path(r"D:\NVIDIA\env_isaaclab\Scripts\python.exe")
 PLAY_SCRIPT = WORKTREE / "training" / "isaaclab_play.py"
 PACE_TASKS = {
+    "FlatStart OnlineRMS GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-v0",
     "MidRough GUI": "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0",
     "RoughGeo GUI": "Gogo-A1-PACE-DreamWaQ-RoughGeo-Play-v0",
     "FlatStart GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-Play-v0",
@@ -27,7 +28,7 @@ class InferenceLauncher(tk.Tk):
         self.geometry("720x250")
         self.minsize(620, 220)
         self.checkpoint = tk.StringVar(value=initial_checkpoint)
-        self.task_label = tk.StringVar(value="MidRough GUI")
+        self.task_label = tk.StringVar(value="FlatStart OnlineRMS GUI")
         self.num_envs = tk.StringVar(value="1")
         self.steps = tk.StringVar(value="0")
         self.status = tk.StringVar(value="Select a checkpoint")

@@ -40,6 +40,11 @@ if __name__ == "__main__":
         1,
     )
     source = source.replace(
+        "    if version.parse(installed_version) >= version.parse(\"4.0.0\"):\n",
+        "    if False and version.parse(installed_version) >= version.parse(\"4.0.0\"):\n",
+        1,
+    )
+    source = source.replace(
         "    # export policy to onnx/jit\n"
         "    export_model_dir = os.path.join(os.path.dirname(resume_path), \"exported\")\n"
         "    export_policy_as_jit(policy_nn, normalizer=normalizer, path=export_model_dir, filename=\"policy.pt\")\n"
