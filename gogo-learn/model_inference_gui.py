@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import argparse
 import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -20,12 +21,12 @@ PACE_TASKS = {
 
 
 class InferenceLauncher(tk.Tk):
-    def __init__(self) -> None:
+    def __init__(self, initial_checkpoint: str = "") -> None:
         super().__init__()
         self.title("DreamWaQ + PACE Inference")
         self.geometry("720x250")
         self.minsize(620, 220)
-        self.checkpoint = tk.StringVar()
+        self.checkpoint = tk.StringVar(value=initial_checkpoint)
         self.task_label = tk.StringVar(value="MidRough GUI")
         self.num_envs = tk.StringVar(value="1")
         self.steps = tk.StringVar(value="0")
@@ -124,4 +125,7 @@ class InferenceLauncher(tk.Tk):
 
 
 if __name__ == "__main__":
-    InferenceLauncher().mainloop()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--checkpoint", type=str, default="", help="Pre-fill the checkpoint selector.")
+    args = parser.parse_args()
+    InferenceLauncher(initial_checkpoint=args.checkpoint).mainloop()
