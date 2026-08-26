@@ -38,7 +38,7 @@ class TrainingConsole(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("DreamWaQ + PACE Training Console")
-        self.geometry("1080x720")
+        self.geometry("1180x820")
         self.minsize(860, 560)
         self.process: subprocess.Popen[str] | None = None
         self.output_queue: queue.Queue[str] = queue.Queue()
@@ -46,6 +46,16 @@ class TrainingConsole(tk.Tk):
         self.iteration = 0
         self.total_iterations = 0
         self.status_var = tk.StringVar(value="Idle")
+        self.style = ttk.Style(self)
+        self.style.theme_use("clam")
+        self.style.configure("TFrame", background="#f5f5f7")
+        self.style.configure("TLabelframe", background="#f5f5f7", bordercolor="#d2d2d7")
+        self.style.configure("TLabelframe.Label", background="#f5f5f7", foreground="#1d1d1f", font=("Segoe UI", 10, "bold"))
+        self.style.configure("TLabel", background="#f5f5f7", foreground="#6e6e73", font=("Segoe UI", 10))
+        self.style.configure("Metric.TLabel", background="#ffffff", foreground="#1d1d1f", font=("Segoe UI", 15, "bold"))
+        self.style.configure("Primary.TButton", background="#007aff", foreground="#ffffff", padding=(16, 8))
+        self.style.configure("Stop.TButton", background="#ff3b30", foreground="#ffffff", padding=(16, 8))
+        self.configure(background="#f5f5f7")
         self._build_ui()
         self.after(150, self._poll_output)
 
@@ -54,11 +64,13 @@ class TrainingConsole(tk.Tk):
         controls.pack(fill="x", padx=12, pady=10)
 
         self.mode = tk.StringVar(value="online_rms")
-        self.envs = tk.StringVar(value="128")
+        self.preset = tk.StringVar(value="Fast")
+        self.envs = tk.StringVar(value="512")
         self.iterations = tk.StringVar(value="50")
         self.seed = tk.StringVar(value="42")
         self.run_name = tk.StringVar(value="console_run")
         fields = [
+            ("Preset", self.preset, ("Fast", "Balanced", "Debug")),
             ("Normalization", self.mode, ("online_rms", "fixed_scale")),
             ("Environments", self.envs, None),
             ("Iterations", self.iterations, None),
@@ -68,17 +80,20 @@ class TrainingConsole(tk.Tk):
         for column, (label, variable, values) in enumerate(fields):
             ttk.Label(controls, text=label).grid(row=0, column=column, padx=(10, 4), pady=8, sticky="w")
             if values:
-                ttk.Combobox(controls, textvariable=variable, values=values, state="readonly", width=13).grid(
+                combo = ttk.Combobox(controls, textvariable=variable, values=values, state="readonly", width=13)
+                combo.grid(
                     row=1, column=column, padx=(10, 4), pady=(0, 8), sticky="ew"
                 )
+                if label == "Preset":
+                    combo.bind("<<ComboboxSelected>>", self._apply_preset)
             else:
                 ttk.Entry(controls, textvariable=variable, width=14).grid(
                     row=1, column=column, padx=(10, 4), pady=(0, 8), sticky="ew"
                 )
         controls.columnconfigure(4, weight=1)
-        self.start_button = ttk.Button(controls, text="Start", command=self.start_training)
+        self.start_button = ttk.Button(controls, text="Start training", style="Primary.TButton", command=self.start_training)
         self.start_button.grid(row=0, column=5, rowspan=2, padx=8, pady=8, sticky="ns")
-        self.stop_button = ttk.Button(controls, text="Stop", command=self.stop_training, state="disabled")
+        self.stop_button = ttk.Button(controls, text="Stop", style="Stop.TButton", command=self.stop_training, state="disabled")
         self.stop_button.grid(row=0, column=6, rowspan=2, padx=(0, 10), pady=8, sticky="ns")
 
         status = ttk.Frame(self)
@@ -87,38 +102,33 @@ class TrainingConsole(tk.Tk):
         self.iteration_label = ttk.Label(status, text="Iteration: -")
         self.iteration_label.pack(side="right")
 
-        metrics = ttk.LabelFrame(self, text="Live metrics")
-        metrics.pack(fill="x", padx=12, pady=10)
         self.metric_labels: dict[str, ttk.Label] = {}
-        names = [
-            ("reward", "Mean reward"),
-            ("velocity_error", "Velocity error"),
-            ("base_contact", "Base-contact term."),
-            ("timeout", "Timeout"),
-            ("cenet_estimation", "CENet velocity loss"),
-            ("cenet_reconstruction", "CENet reconstruction"),
-            ("cenet_kl", "CENet KL"),
-            ("entropy", "Entropy"),
-            ("action_noise", "Action noise std"),
+        groups = [
+            ("Training health", [("reward", "Mean reward"), ("entropy", "Entropy"), ("action_noise", "Action noise std")]),
+            ("Task ability", [("velocity_error", "Velocity error")]),
+            ("Stability", [("base_contact", "Base-contact term."), ("timeout", "Timeout")]),
+            ("CENet", [("cenet_estimation", "Velocity loss"), ("cenet_reconstruction", "Reconstruction"), ("cenet_kl", "KL")]),
         ]
-        for index, (key, label) in enumerate(names):
-            row, column = divmod(index, 3)
-            cell = ttk.Frame(metrics)
-            cell.grid(row=row, column=column, sticky="ew", padx=12, pady=5)
-            metrics.columnconfigure(column, weight=1)
-            ttk.Label(cell, text=label).pack(anchor="w")
-            value = ttk.Label(cell, text="-", font=("Segoe UI", 13, "bold"))
-            value.pack(anchor="w")
-            self.metric_labels[key] = value
+        for group_index, (group_name, names) in enumerate(groups):
+            metrics = ttk.LabelFrame(self, text=group_name)
+            metrics.pack(fill="x", padx=12, pady=(0, 8))
+            for index, (key, label) in enumerate(names):
+                cell = ttk.Frame(metrics)
+                cell.grid(row=0, column=index, sticky="ew", padx=14, pady=9)
+                metrics.columnconfigure(index, weight=1)
+                ttk.Label(cell, text=label).pack(anchor="w")
+                value = ttk.Label(cell, text="-", style="Metric.TLabel")
+                value.pack(anchor="w", pady=(3, 0))
+                self.metric_labels[key] = value
 
         chart_frame = ttk.LabelFrame(self, text="Trend")
         chart_frame.pack(fill="both", expand=True, padx=12, pady=(0, 10))
-        self.chart = tk.Canvas(chart_frame, background="#111827", highlightthickness=0)
+        self.chart = tk.Canvas(chart_frame, background="#ffffff", highlightthickness=0)
         self.chart.pack(fill="both", expand=True, padx=8, pady=8)
 
         log_frame = ttk.LabelFrame(self, text="Training log")
         log_frame.pack(fill="both", expand=True, padx=12, pady=(0, 10))
-        self.log = tk.Text(log_frame, height=8, state="disabled", background="#111827", foreground="#d1d5db")
+        self.log = tk.Text(log_frame, height=8, state="disabled", background="#ffffff", foreground="#1d1d1f", relief="flat")
         self.log.pack(fill="both", expand=True, padx=8, pady=8)
 
     def start_training(self) -> None:
@@ -189,6 +199,12 @@ class TrainingConsole(tk.Tk):
         except queue.Empty:
             pass
         self.after(150, self._poll_output)
+
+    def _apply_preset(self, _event=None) -> None:
+        values = {"Fast": ("512", "100"), "Balanced": ("128", "50"), "Debug": ("16", "2")}
+        envs, iterations = values[self.preset.get()]
+        self.envs.set(envs)
+        self.iterations.set(iterations)
 
     def _consume_line(self, line: str) -> None:
         if line:
