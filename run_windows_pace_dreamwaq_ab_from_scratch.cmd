@@ -29,7 +29,7 @@ if not exist "%PACE_SOURCE%\pace_sim2real\utils\pace_actuator.py" goto :missing_
 set "PYTHONPATH=%RUNTIME%;%PACE_SOURCE%;%GOGO%;%ISAACLAB_PATH%\scripts\reinforcement_learning\rsl_rl;%ROOT%A1_Base;%PYTHONPATH%"
 set "OMNI_KIT_ACCEPT_EULA=YES"
 set "GOGO_A1_LATENCY_MODEL=0"
-set "GOGO_SAVE_INTERVAL=1"
+set "GOGO_SAVE_INTERVAL=25"
 set "GOGO_RUN_NAME=from_scratch_%GOGO_AB_MODE%_seed%GOGO_SEED%_%GOGO_NUM_ENVS%e_%GOGO_MAX_ITERATIONS%it"
 
 if "%GOGO_VALIDATE_ONLY%"=="1" exit /b 0
