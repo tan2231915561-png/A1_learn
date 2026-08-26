@@ -2748,7 +2748,6 @@ class GogoA1DreamWaQRoughEnvCfg(UnitreeA1RoughEnvCfg):
         self.rewards.dof_acc_l2.weight = -2.5e-7
         self.rewards.dof_torques_l2.weight = 0.0
         self.rewards.action_rate_l2.weight = -0.01
-        self.rewards.feet_air_time.weight = 0.1
         self.rewards.base_height_l2 = RewTerm(
             func=mdp.base_height_l2,
             weight=0.0,
@@ -3793,11 +3792,11 @@ class GogoA1DreamWaQFlatStartEnvCfg(GogoA1DreamWaQForwardEnvCfg):
 
         _apply_dreamwaq_action_scale(self)
 
-        self.commands.base_velocity.rel_standing_envs = 0.0
+        self.commands.base_velocity.rel_standing_envs = 0.10
         self.commands.base_velocity.resampling_time_range = (6.0, 10.0)
-        self.commands.base_velocity.ranges.lin_vel_x = (0.20, 0.65)
-        self.commands.base_velocity.ranges.lin_vel_y = (-0.05, 0.05)
-        self.commands.base_velocity.ranges.ang_vel_z = (-0.10, 0.10)
+        self.commands.base_velocity.ranges.lin_vel_x = (-0.30, 0.65)
+        self.commands.base_velocity.ranges.lin_vel_y = (-0.25, 0.25)
+        self.commands.base_velocity.ranges.ang_vel_z = (-0.60, 0.60)
 
         self.events.base_external_force_torque = None
         self.events.push_robot = None
@@ -3827,7 +3826,28 @@ class GogoA1DreamWaQFlatStartEnvCfg(GogoA1DreamWaQForwardEnvCfg):
         self.rewards.pace_yaw_velocity_progress = RewTerm(
             func=gogo_mdp.commanded_yaw_velocity_reward,
             weight=0.10,
-            params={"command_name": "base_velocity", "min_command_abs": 0.05, "max_yaw_rate": 0.10},
+            params={"command_name": "base_velocity", "min_command_abs": 0.05, "max_yaw_rate": 0.60},
+        )
+        self.rewards.feet_air_time = RewTerm(
+            func=gogo_mdp.commanded_feet_air_time_reward,
+            weight=0.1,
+            params={
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"]),
+                "command_name": "base_velocity",
+                "command_threshold": 0.05,
+                "threshold": 0.08,
+                "max_air_time": 0.22,
+            },
+        )
+        self.rewards.pace_foot_slide = RewTerm(
+            func=gogo_mdp.contact_foot_slide_penalty,
+            weight=-0.05,
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"]),
+                "sensor_cfg": SceneEntityCfg("contact_forces", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"]),
+                "command_name": "base_velocity",
+                "command_threshold": 0.05,
+            },
         )
         self.rewards.forward_velocity.weight = 0.0
         self.rewards.forward_velocity.params["max_speed"] = 0.65

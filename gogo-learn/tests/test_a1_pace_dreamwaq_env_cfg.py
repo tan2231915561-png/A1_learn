@@ -26,6 +26,7 @@ from isaaclab_ext.a1_locomotion.pace_dreamwaq_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQRoughGeoEnvCfg_PLAY,
     GogoA1PaceDreamWaQFlatStartFixedScaleEnvCfg,
 )
+from isaaclab_ext.a1_locomotion import mdp as gogo_mdp  # noqa: E402
 from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQFlatStartPPORunnerCfg,
     GogoA1PaceDreamWaQForwardPPORunnerCfg,
@@ -69,8 +70,23 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.rewards.pace_planar_velocity_progress.weight, 0.20)
         self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.weight, 0.10)
         self.assertEqual(cfg.rewards.pace_planar_velocity_progress.params["max_speed"], 0.65)
-        self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.params["max_yaw_rate"], 0.10)
+        self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.params["max_yaw_rate"], 0.60)
         self.assertEqual(cfg.rewards.commanded_stuck.weight, 0.0)
+
+    def test_flatstart_samples_full_direction_command_ranges(self) -> None:
+        cfg = GogoA1PaceDreamWaQFlatStartEnvCfg()
+
+        self.assertEqual(cfg.commands.base_velocity.ranges.lin_vel_x, (-0.30, 0.65))
+        self.assertEqual(cfg.commands.base_velocity.ranges.lin_vel_y, (-0.25, 0.25))
+        self.assertEqual(cfg.commands.base_velocity.ranges.ang_vel_z, (-0.60, 0.60))
+        self.assertAlmostEqual(cfg.commands.base_velocity.rel_standing_envs, 0.10)
+
+    def test_flatstart_pure_yaw_uses_yaw_progress_and_swing_rewards(self) -> None:
+        cfg = GogoA1PaceDreamWaQFlatStartEnvCfg()
+
+        self.assertIs(cfg.rewards.feet_air_time.func, gogo_mdp.commanded_feet_air_time_reward)
+        self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.params["max_yaw_rate"], 0.60)
+        self.assertEqual(cfg.rewards.pace_foot_slide.weight, -0.05)
 
     def assert_pace_contract(self, cfg) -> None:
         self.assertAlmostEqual(cfg.sim.dt, 0.002, places=12)
