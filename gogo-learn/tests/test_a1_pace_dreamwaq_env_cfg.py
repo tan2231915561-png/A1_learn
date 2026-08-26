@@ -54,6 +54,15 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(fixed_env.observations.critic.base_lin_vel.scale, 2.0)
         self.assertEqual(fixed_env.pace_mean_sha256, EXPECTED_MEAN_SHA256)
 
+    def test_flatstart_keeps_commanded_stuck_disabled_until_walking_exists(self) -> None:
+        cfg = GogoA1PaceDreamWaQFlatStartEnvCfg()
+
+        self.assertEqual(cfg.rewards.commanded_stuck.weight, 0.0)
+        self.assertEqual(cfg.rewards.forward_velocity.weight, 0.0)
+        self.assertEqual(cfg.rewards.termination_penalty.weight, 0.0)
+        self.assertEqual(cfg.rewards.commanded_stuck.params["min_command_x"], 0.18)
+        self.assertEqual(cfg.rewards.commanded_stuck.params["min_speed_x"], 0.06)
+
     def assert_pace_contract(self, cfg) -> None:
         self.assertAlmostEqual(cfg.sim.dt, 0.002, places=12)
         self.assertEqual(cfg.decimation, 10)
