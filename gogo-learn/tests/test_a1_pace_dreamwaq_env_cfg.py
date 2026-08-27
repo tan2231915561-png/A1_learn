@@ -85,7 +85,10 @@ class PaceDreamWaQEnvironmentCfgTest(unittest.TestCase):
         cfg = GogoA1PaceDreamWaQFlatStartEnvCfg()
 
         self.assertIs(cfg.rewards.feet_air_time.func, gogo_mdp.commanded_feet_air_time_reward)
+        self.assertIs(cfg.rewards.pace_yaw_velocity_progress.func, gogo_mdp.gait_gated_commanded_yaw_velocity_reward)
         self.assertEqual(cfg.rewards.pace_yaw_velocity_progress.params["max_yaw_rate"], 0.60)
+        self.assertEqual(cfg.rewards.pace_pure_yaw_swing_clearance.weight, 0.25)
+        self.assertEqual(cfg.rewards.track_ang_vel_z_exp.params["std"], 0.30)
         self.assertEqual(cfg.rewards.pace_foot_slide.weight, -0.05)
 
     def assert_pace_contract(self, cfg) -> None:

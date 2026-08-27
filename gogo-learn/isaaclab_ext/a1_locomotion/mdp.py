@@ -2360,6 +2360,32 @@ def commanded_yaw_velocity_reward(
     return active * torch.clamp(yaw_rate_along_command, min=0.0, max=max_yaw_rate) / max_yaw_rate
 
 
+def pure_yaw_swing_clearance_reward(
+    env,
+    asset_cfg: SceneEntityCfg,
+    command_name: str = "base_velocity",
+    max_planar_command_norm: float = 0.05,
+    min_yaw_command_abs: float = 0.08,
+    foot_radius: float = 0.012,
+    clearance: float = 0.035,
+    f_min: float = TROT_F_MIN,
+    f_max: float = TROT_F_MAX,
+    gain: float = TROT_F_GAIN,
+    phase_offsets: tuple[float, ...] = TROT_FOOT_PHASE_OFFSETS,
+    gate_sharpness: float = TROT_GATE_SHARPNESS,
+) -> torch.Tensor:
+    """Dense swing-foot clearance reward for pure-yaw commands."""
+    command = env.command_manager.get_command(command_name)
+    active = (
+        (torch.linalg.norm(command[:, :2], dim=1) <= max_planar_command_norm)
+        & (torch.abs(command[:, 2]) >= min_yaw_command_abs)
+    ).to(torch.float32)
+    quality = _phase_swing_clearance_quality(
+        env, asset_cfg, command_name, foot_radius, clearance, f_min, f_max, gain, phase_offsets, gate_sharpness
+    )
+    return active * quality
+
+
 def _phase_swing_clearance_quality(
     env,
     asset_cfg: SceneEntityCfg,

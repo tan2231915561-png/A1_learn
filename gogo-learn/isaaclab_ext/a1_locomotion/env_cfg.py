@@ -2743,6 +2743,7 @@ class GogoA1DreamWaQRoughEnvCfg(UnitreeA1RoughEnvCfg):
 
         self.rewards.track_lin_vel_xy_exp.weight = 1.0
         self.rewards.track_ang_vel_z_exp.weight = 0.5
+        self.rewards.track_ang_vel_z_exp.params["std"] = 0.30
         self.rewards.lin_vel_z_l2.weight = -2.0
         self.rewards.ang_vel_xy_l2.weight = -0.05
         self.rewards.flat_orientation_l2.weight = -0.2
@@ -3826,9 +3827,27 @@ class GogoA1DreamWaQFlatStartEnvCfg(GogoA1DreamWaQForwardEnvCfg):
             params={"command_name": "base_velocity", "min_command_norm": 0.05, "max_speed": 0.65},
         )
         self.rewards.pace_yaw_velocity_progress = RewTerm(
-            func=gogo_mdp.commanded_yaw_velocity_reward,
+            func=gogo_mdp.gait_gated_commanded_yaw_velocity_reward,
             weight=0.10,
-            params={"command_name": "base_velocity", "min_command_abs": 0.05, "max_yaw_rate": 0.60},
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"]),
+                "command_name": "base_velocity",
+                "min_command_abs": 0.05,
+                "max_yaw_rate": 0.60,
+                "clearance": 0.035,
+                "min_gate": 0.10,
+            },
+        )
+        self.rewards.pace_pure_yaw_swing_clearance = RewTerm(
+            func=gogo_mdp.pure_yaw_swing_clearance_reward,
+            weight=0.25,
+            params={
+                "asset_cfg": SceneEntityCfg("robot", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"]),
+                "command_name": "base_velocity",
+                "max_planar_command_norm": 0.05,
+                "min_yaw_command_abs": 0.08,
+                "clearance": 0.035,
+            },
         )
         self.rewards.feet_air_time = RewTerm(
             func=gogo_mdp.commanded_feet_air_time_reward,
