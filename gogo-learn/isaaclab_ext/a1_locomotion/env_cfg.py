@@ -24,6 +24,7 @@ from isaaclab_tasks.manager_based.locomotion.velocity.config.a1.rough_env_cfg im
 from isaaclab_tasks.manager_based.locomotion.velocity.config.a1.flat_env_cfg import UnitreeA1FlatEnvCfg
 
 from . import mdp as gogo_mdp
+from .categorical_velocity_command import CategoricalVelocityCommand
 from .pace_actuator_cfg import (
     A1_PACE_EFFORT_LIMIT_NM,
     A1_PACE_JOINT_ORDER,
@@ -3793,6 +3794,7 @@ class GogoA1DreamWaQFlatStartEnvCfg(GogoA1DreamWaQForwardEnvCfg):
         _apply_dreamwaq_action_scale(self)
 
         self.commands.base_velocity.rel_standing_envs = 0.10
+        self.commands.base_velocity.class_type = CategoricalVelocityCommand
         self.commands.base_velocity.resampling_time_range = (6.0, 10.0)
         self.commands.base_velocity.ranges.lin_vel_x = (-0.30, 0.65)
         self.commands.base_velocity.ranges.lin_vel_y = (-0.25, 0.25)
