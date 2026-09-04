@@ -204,6 +204,7 @@ class MixedTerrainTaskAndRunnerTest(unittest.TestCase):
         ))
         self.assertEqual(runner.policy.to_dict(), baseline.policy.to_dict())
         self.assertEqual(runner.algorithm.to_dict(), baseline.algorithm.to_dict())
+        self.assertEqual(runner.class_name, "DreamWaQOnPolicyRunner")
         self.assertEqual(runner.max_iterations, 500)
         self.assertEqual(runner.save_interval, 25)
 

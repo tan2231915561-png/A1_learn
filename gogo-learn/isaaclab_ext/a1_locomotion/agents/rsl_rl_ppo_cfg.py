@@ -731,6 +731,8 @@ class GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg(
 ):
     """从 model_299 接入混合地形、初始等级 0～3 的兼容 runner。"""
 
+    # CENet 使用独立 Adam；自定义 runner 才能在断点中保存/恢复其状态。
+    class_name = "DreamWaQOnPolicyRunner"
     experiment_name = "gogo_a1_pace_dreamwaq_paper_rewards_mixed_terrain_init_level3_v0"
     max_iterations = 500
     save_interval = 25
