@@ -19,6 +19,10 @@ class CategoricalVelocityCommand(UniformVelocityCommand):
             lin_vel_x=self.cfg.ranges.lin_vel_x,
             lin_vel_y=self.cfg.ranges.lin_vel_y,
             ang_vel_z=self.cfg.ranges.ang_vel_z,
+            min_abs_x=float(getattr(self.cfg, "min_abs_x", 0.0)),
+            min_abs_y=float(getattr(self.cfg, "min_abs_y", 0.0)),
+            min_abs_yaw=float(getattr(self.cfg, "min_abs_yaw", 0.0)),
+            probabilities=tuple(getattr(self.cfg, "category_probabilities", (0.10, 0.20, 0.15, 0.20, 0.15, 0.20))),
         )
         self.vel_command_b[env_ids] = command
         self.is_standing_env[env_ids] = category == 0

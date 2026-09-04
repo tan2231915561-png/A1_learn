@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 try:
@@ -15,6 +16,89 @@ except ModuleNotFoundError:
 
 @unittest.skipIf(torch is None or TensorDict is None, "torch/tensordict are not installed in this Python env")
 class DreamWaQModelTest(unittest.TestCase):
+    @staticmethod
+    def _module_grad_norm(module) -> float:
+        return float(
+            sum(
+                parameter.grad.detach().abs().sum().item()
+                for parameter in module.parameters()
+                if parameter.grad is not None
+            )
+        )
+
+    def test_coupled_actor_loss_reaches_cenet(self) -> None:
+        torch.manual_seed(23)
+        actor_critic = self._make_actor_critic(detach_cenet_for_actor=False)
+        obs = TensorDict(
+            {"policy": torch.randn(4, 225), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+
+        actor_critic.act_inference(obs).square().mean().backward()
+
+        self.assertGreater(self._module_grad_norm(actor_critic.cenet), 0.0)
+
+    def test_detached_actor_loss_does_not_reach_cenet(self) -> None:
+        torch.manual_seed(23)
+        actor_critic = self._make_actor_critic(detach_cenet_for_actor=True)
+        obs = TensorDict(
+            {"policy": torch.randn(4, 225), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+
+        actor_critic.act_inference(obs).square().mean().backward()
+
+        self.assertEqual(self._module_grad_norm(actor_critic.cenet), 0.0)
+        self.assertGreater(self._module_grad_norm(actor_critic._actor_core), 0.0)
+
+    def test_detached_mode_cenet_loss_still_trains_cenet(self) -> None:
+        torch.manual_seed(29)
+        actor_critic = self._make_actor_critic(detach_cenet_for_actor=True)
+        obs = TensorDict(
+            {"policy": torch.randn(4, 225), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+
+        target_velocity = actor_critic.get_critic_velocity_target(obs)
+        actor_critic.cenet_loss(obs, target_velocity)["total"].backward()
+
+        grad_norm = self._module_grad_norm(actor_critic.cenet)
+        self.assertGreater(grad_norm, 0.0)
+        self.assertTrue(torch.isfinite(torch.tensor(grad_norm)))
+
+    def test_sample_mode_inference_is_deterministic(self) -> None:
+        torch.manual_seed(29)
+        actor_critic = self._make_actor_critic(actor_cenet_mode="sample")
+        actor_critic.eval()
+        obs = TensorDict(
+            {"policy": torch.randn(4, 225), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+
+        first = actor_critic.act_inference(obs)
+        second = actor_critic.act_inference(obs)
+
+        torch.testing.assert_close(first, second)
+
+    def test_cenet_log_variances_are_bounded_before_sampling(self) -> None:
+        from gogo_learn.dreamwaq.model import ContextAidedEstimator
+
+        torch.manual_seed(31)
+        cenet = ContextAidedEstimator(
+            obs_dim=45,
+            history_length=5,
+            velocity_dim=3,
+            context_dim=16,
+            sample_velocity=True,
+        )
+        with torch.no_grad():
+            cenet.encoder[-1].bias.fill_(100.0)
+
+        output = cenet(torch.zeros(4, 225), torch.zeros(4, 45), force_sample=True)
+
+        self.assertLessEqual(float(output.velocity_logvar.abs().max()), 5.0)
+        self.assertLessEqual(float(output.latent_logvar.abs().max()), 5.0)
+
     def test_evaluator_privileged_velocity_uses_policy_target_coordinates(self) -> None:
         evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
             encoding="utf-8"
@@ -34,6 +118,47 @@ class DreamWaQModelTest(unittest.TestCase):
         base_init.assert_called_once_with(policy, learning_rate=1.0e-3)
         with self.assertRaises(ValueError):
             DreamWaQPPO(object(), optimizer="sgd")
+
+    def test_dreamwaq_runner_round_trips_cenet_optimizer_state(self) -> None:
+        from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner
+
+        policy = torch.nn.Linear(3, 1)
+        cenet = torch.nn.Linear(3, 2)
+        alg = SimpleNamespace(
+            policy=policy,
+            optimizer=torch.optim.Adam(policy.parameters(), lr=1.0e-3),
+            cenet_optimizer=torch.optim.Adam(cenet.parameters(), lr=1.0e-3),
+        )
+        runner = DreamWaQOnPolicyRunner.__new__(DreamWaQOnPolicyRunner)
+        runner.alg = alg
+        runner.current_learning_iteration = 7
+        runner.logger_type = "tensorboard"
+        runner.disable_logs = True
+        runner.writer = None
+
+        loss = cenet(torch.ones(4, 3)).square().mean()
+        loss.backward()
+        alg.cenet_optimizer.step()
+        expected_state = alg.cenet_optimizer.state_dict()
+        path = Path(self.id())
+        try:
+            runner.save(str(path))
+            saved = torch.load(path, map_location="cpu", weights_only=False)
+            self.assertIn("cenet_optimizer_state_dict", saved)
+
+            for parameter in cenet.parameters():
+                parameter.data.zero_()
+            alg.cenet_optimizer = torch.optim.Adam(cenet.parameters(), lr=1.0e-3)
+            runner.alg.cenet_optimizer = alg.cenet_optimizer
+            runner.load(str(path), load_optimizer=True, map_location="cpu")
+
+            actual_state = runner.alg.cenet_optimizer.state_dict()
+            self.assertEqual(actual_state["state"].keys(), expected_state["state"].keys())
+            for key in expected_state["state"]:
+                for name, value in expected_state["state"][key].items():
+                    self.assertTrue(torch.equal(value, actual_state["state"][key][name]))
+        finally:
+            path.unlink(missing_ok=True)
 
     def test_model_998_checkpoint_contract(self) -> None:
         from training.validate_a1_pace_dreamwaq import validate_checkpoint
@@ -90,6 +215,93 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertTrue(torch.allclose(normalized_target.mean(dim=0), torch.zeros(3), atol=1.0e-5))
         self.assertTrue(torch.isfinite(normalized_target).all())
 
+    def test_raw_cenet_velocity_inverts_online_normalization(self) -> None:
+        actor_critic = self._make_actor_critic(velocity_target_normalization=True)
+        raw_velocity = torch.tensor(
+            [[-0.4, 0.1, -0.2], [0.0, -0.1, 0.0], [0.4, 0.2, 0.2], [0.8, -0.2, 0.4]]
+        )
+        actor_critic.velocity_target_normalizer.update(raw_velocity)
+        normalized_velocity = actor_critic.velocity_target_normalizer(raw_velocity)
+
+        recovered = actor_critic.get_raw_cenet_velocity(normalized_velocity)
+
+        self.assertTrue(torch.allclose(recovered, raw_velocity, atol=1.0e-6, rtol=1.0e-6))
+
+    def test_raw_cenet_velocity_is_identity_without_normalization(self) -> None:
+        actor_critic = self._make_actor_critic(velocity_target_normalization=False)
+        velocity = torch.randn(4, 3)
+
+        self.assertTrue(torch.equal(actor_critic.get_raw_cenet_velocity(velocity), velocity))
+
+    def test_velocity_target_group_is_used_without_critic_scaling(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        target = torch.tensor([[0.3, -0.2, 0.1], [-0.4, 0.5, -0.6]])
+        critic = torch.randn(2, 235)
+        critic[:, 45:48] = 2.0 * target
+        obs = TensorDict(
+            {
+                "policy": torch.randn(2, 225),
+                "critic": critic,
+                "velocity_target": target,
+            },
+            batch_size=[2],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            current_obs_dim=45,
+            velocity_target_group="velocity_target",
+            critic_velocity_slice=None,
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+        )
+
+        self.assertTrue(torch.equal(actor_critic.get_raw_critic_velocity_target(obs), target))
+
+    def test_public_foot_clearance_uses_body_frame_height_and_lateral_speed(self) -> None:
+        from types import SimpleNamespace
+        from isaaclab.managers import SceneEntityCfg
+        from isaaclab_ext.a1_locomotion import mdp as gogo_mdp
+
+        asset = SimpleNamespace(
+            data=SimpleNamespace(
+                root_pos_w=torch.zeros(1, 3),
+                root_quat_w=torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+                body_pos_w=torch.tensor([[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]]),
+                body_lin_vel_w=torch.tensor([[[0.0, 2.0, 0.0], [0.0, 0.0, 0.0]]]),
+            )
+        )
+        asset.data.body_pos_w[0, 0, 2] = -0.20
+        asset.data.body_pos_w[0, 1, 2] = -0.10
+        env = SimpleNamespace(scene={"robot": asset}, device="cpu")
+        cfg = SceneEntityCfg("robot", body_ids=[0, 1])
+
+        value = gogo_mdp.dreamwaq_foot_clearance_body_frame(env, cfg, desired_clearance=-0.20)
+
+        self.assertTrue(torch.allclose(value, torch.tensor([0.0])))
+
+    def test_stumble_penalty_detects_horizontal_foot_impact(self) -> None:
+        from types import SimpleNamespace
+        from isaaclab.managers import SceneEntityCfg
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic  # noqa: F401
+        from isaaclab_ext.a1_locomotion import mdp as gogo_mdp
+
+        sensor = SimpleNamespace(
+            data=SimpleNamespace(
+                net_forces_w=torch.tensor([[[0.0, 0.0, 10.0], [6.0, 0.0, 0.5]]]),
+            )
+        )
+        env = SimpleNamespace(scene=SimpleNamespace(sensors={"contact_forces": sensor}))
+        cfg = SceneEntityCfg("contact_forces", body_ids=[0, 1])
+
+        value = gogo_mdp.stumble_penalty(env, cfg, threshold_ratio=5.0)
+
+        self.assertTrue(torch.equal(value, torch.tensor([1.0])))
+
     def test_actor_history_normalization_shares_one_45d_statistic_across_frames(self) -> None:
         actor_critic = self._make_actor_critic(actor_obs_normalization=True)
         history = torch.arange(2 * 5 * 45, dtype=torch.float32).reshape(2, 5, 45)
@@ -130,28 +342,49 @@ class DreamWaQModelTest(unittest.TestCase):
 
         self.assertTrue(torch.allclose(actual, expected, atol=1.0e-5, rtol=1.0e-5))
 
-    def test_distribution_sanitizes_nonfinite_mean_and_scalar_std(self) -> None:
+    def test_distribution_rejects_nonfinite_mean(self) -> None:
         actor_critic = self._make_actor_critic()
         mean = torch.tensor([[float("nan"), float("inf"), -float("inf"), 100.0] + [0.0] * 8] * 2)
-        actor_critic.std.data[:4] = torch.tensor([float("nan"), float("inf"), -3.0, 0.0])
 
-        actor_critic._update_distribution(mean)
+        with self.assertRaisesRegex(FloatingPointError, "action mean"):
+            actor_critic._update_distribution(mean)
 
-        self.assertTrue(torch.isfinite(actor_critic.distribution.mean).all())
-        self.assertTrue((actor_critic.distribution.mean.abs() <= 20.0).all())
-        self.assertTrue(torch.isfinite(actor_critic.distribution.stddev).all())
-        self.assertTrue((actor_critic.distribution.stddev >= 1.0e-4).all())
-        self.assertTrue((actor_critic.distribution.stddev <= 2.0).all())
-
-    def test_distribution_sanitizes_nonfinite_log_std(self) -> None:
+    def test_distribution_rejects_nonfinite_log_std(self) -> None:
         actor_critic = self._make_actor_critic(noise_std_type="log")
         actor_critic.log_std.data[:3] = torch.tensor([float("nan"), float("inf"), -float("inf")])
+
+        with self.assertRaisesRegex(FloatingPointError, "action log_std"):
+            actor_critic._update_distribution(torch.zeros(2, 12))
+
+    def test_distribution_rejects_nonfinite_scalar_std(self) -> None:
+        actor_critic = self._make_actor_critic()
+        actor_critic.std.data[0] = float("nan")
+
+        with self.assertRaisesRegex(FloatingPointError, "action std"):
+            actor_critic._update_distribution(torch.zeros(2, 12))
+
+    def test_distribution_projects_raw_scalar_std_to_safe_range(self) -> None:
+        actor_critic = self._make_actor_critic(min_action_std=0.10, max_action_std=2.0)
+        actor_critic.std.data[:4] = torch.tensor([-1.0, 0.0, 0.05, 3.0])
 
         actor_critic._update_distribution(torch.zeros(2, 12))
 
         self.assertTrue(torch.isfinite(actor_critic.distribution.stddev).all())
-        self.assertTrue((actor_critic.distribution.stddev >= 1.0e-4).all())
+        self.assertTrue((actor_critic.std >= 0.10).all())
+        self.assertTrue((actor_critic.std <= 2.0).all())
+        self.assertTrue((actor_critic.distribution.stddev >= 0.10).all())
         self.assertTrue((actor_critic.distribution.stddev <= 2.0).all())
+
+    def test_ppo_update_separates_losses_clipping_and_std_projection(self) -> None:
+        source = (Path(__file__).resolve().parents[1] / "gogo_learn/dreamwaq/rsl_rl.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertNotIn("policy_loss = loss - weighted_cenet_loss", source)
+        self.assertNotIn("clip_grad_norm_(self.policy.parameters()", source)
+        self.assertIn("clip_grad_norm_(self._rl_parameters", source)
+        self.assertIn("self.policy.project_action_std_()", source)
+        self.assertIn("_require_finite_tensor", source)
 
     def test_cenet_shapes_and_loss(self) -> None:
         from gogo_learn.dreamwaq.model import ContextAidedEstimator
@@ -171,6 +404,28 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertEqual(output.context.shape, (batch_size, 16))
         self.assertEqual(output.reconstructed_next_obs.shape, (batch_size, obs_dim))
         self.assertGreater(float(losses["total"].detach()), 0.0)
+
+    def test_cenet_kl_sums_latent_dimensions_before_batch_mean(self) -> None:
+        from gogo_learn.dreamwaq.model import CENetOutput, ContextAidedEstimator
+
+        batch_size = 3
+        context_dim = 16
+        cenet = ContextAidedEstimator(obs_dim=45, history_length=5, context_dim=context_dim)
+        zeros_obs = torch.zeros(batch_size, 45)
+        zeros_vel = torch.zeros(batch_size, 3)
+        output = CENetOutput(
+            velocity=zeros_vel,
+            context=torch.zeros(batch_size, context_dim),
+            reconstructed_next_obs=zeros_obs,
+            latent_mu=torch.ones(batch_size, context_dim),
+            latent_logvar=torch.zeros(batch_size, context_dim),
+            velocity_mu=zeros_vel,
+            velocity_logvar=zeros_vel,
+        )
+
+        losses = cenet.loss(output, zeros_vel, zeros_obs, beta=1.0)
+
+        self.assertAlmostEqual(float(losses["kl"]), 0.5 * context_dim, places=6)
 
     def test_actor_critic_shapes(self) -> None:
         from gogo_learn.dreamwaq.model import DreamWaQActorCritic
@@ -246,6 +501,78 @@ class DreamWaQModelTest(unittest.TestCase):
         current = actor_critic.get_current_actor_obs(obs, reordered)
 
         self.assertTrue(torch.equal(current, expected_current))
+
+    def test_reference_history_excludes_current_frame_from_cenet(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        batch_size = 2
+        history_length = 5
+        source_history_length = history_length + 1
+        term_dims = [3, 3, 3, 12, 12, 12]
+        obs_dim = sum(term_dims)
+        term_major_terms = []
+        expected_frames = []
+        for term_index, term_dim in enumerate(term_dims):
+            values = torch.empty(batch_size, source_history_length, term_dim)
+            for frame in range(source_history_length):
+                values[:, frame, :] = 100.0 * frame + term_index
+            term_major_terms.append(values.reshape(batch_size, source_history_length * term_dim))
+            expected_frames.append(values)
+        term_major_history = torch.cat(term_major_terms, dim=1)
+        expected_ordered = torch.cat(expected_frames, dim=-1)
+        obs = TensorDict(
+            {"policy": term_major_history, "critic": torch.randn(batch_size, 235)},
+            batch_size=[batch_size],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=history_length,
+            history_includes_current=True,
+            current_obs_dim=obs_dim,
+            critic_velocity_slice=(45, 48),
+            actor_obs_term_dims=term_dims,
+            actor_hidden_dims=[64],
+            critic_hidden_dims=[64],
+        )
+
+        cenet_history, current = actor_critic.split_actor_history(obs)
+
+        self.assertEqual(tuple(cenet_history.shape), (batch_size, history_length * obs_dim))
+        self.assertTrue(torch.equal(cenet_history, expected_ordered[:, :history_length].reshape(batch_size, -1)))
+        self.assertTrue(torch.equal(current, expected_ordered[:, -1]))
+        self.assertEqual(actor_critic.actor.in_features, source_history_length * obs_dim)
+
+    def test_reference_current_reconstruction_targets_actor_current_frame(self) -> None:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        frames = torch.zeros(1, 6, 2)
+        frames[:, -2, :] = 1.0
+        frames[:, -1, :] = 2.0
+        obs = TensorDict(
+            {"policy": frames.reshape(1, -1), "critic": torch.zeros(1, 3)},
+            batch_size=[1],
+        )
+        actor_critic = DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=2,
+            history_length=5,
+            history_includes_current=True,
+            current_obs_dim=2,
+            critic_velocity_slice=(0, 3),
+            actor_obs_term_dims=[2],
+            actor_hidden_dims=[4],
+            critic_hidden_dims=[4],
+        )
+        with torch.no_grad():
+            for parameter in actor_critic.cenet.parameters():
+                parameter.zero_()
+
+        losses = actor_critic.cenet_loss(obs, torch.zeros(1, 3))
+
+        self.assertAlmostEqual(float(losses["reconstruction"]), 4.0, places=6)
 
     def test_adaboot_probability_decreases_with_reward_cv(self) -> None:
         from gogo_learn.dreamwaq.model import adaboot_probability

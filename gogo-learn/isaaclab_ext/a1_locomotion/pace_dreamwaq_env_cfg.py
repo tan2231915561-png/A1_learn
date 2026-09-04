@@ -119,6 +119,23 @@ class GogoA1PaceDreamWaQFlatStartEnvCfg_PLAY(GogoA1DreamWaQFlatStartEnvCfg_PLAY)
 
 
 @configclass
+class GogoA1PaceDreamWaQFlatStartNominalPlayEnvCfg(GogoA1PaceDreamWaQFlatStartEnvCfg_PLAY):
+    """Deterministic FlatStart environment for checkpoint diagnosis and comparison."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.observations.policy.enable_corruption = False
+        self.observations.critic.enable_corruption = False
+        self.events.add_base_mass.params["mass_distribution_params"] = (0.0, 0.0)
+        self.events.physics_material.params["static_friction_range"] = (1.0, 1.0)
+        self.events.physics_material.params["dynamic_friction_range"] = (1.0, 1.0)
+        self.events.physics_material.params["restitution_range"] = (0.0, 0.0)
+        self.events.actuator_gains = None
+        if getattr(self.events, "base_com", None) is not None:
+            self.events.base_com = None
+
+
+@configclass
 class GogoA1PaceDreamWaQForwardEnvCfg(GogoA1DreamWaQForwardEnvCfg):
     pace_fit_manifest_path: str = ""
     pace_fit_manifest_sha256: str = ""

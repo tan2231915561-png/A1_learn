@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
 
@@ -8,14 +10,19 @@ from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, R
 class GogoDreamWaQActorCriticCfg(RslRlPpoActorCriticCfg):
     class_name: str = "DreamWaQActorCritic"
     history_length: int = 5
+    history_includes_current: bool = False
     current_obs_dim: int = 45
     velocity_dim: int = 3
     context_dim: int = 16
     history_obs_group: str = "policy"
     critic_velocity_slice: tuple[int, int] = (45, 48)
+    velocity_target_group: str | None = None
     actor_obs_term_dims: list[int] = [3, 3, 3, 12, 12, 12]
     actor_cenet_mode: str = "deterministic"
     cenet_sample_velocity: bool = False
+    detach_cenet_for_actor: bool = False
+    min_action_std: float = 0.10
+    max_action_std: float = 2.0
     cenet_encoder_hidden_dims: list[int] = [128, 64]
     cenet_decoder_hidden_dims: list[int] = [64, 128]
     velocity_target_normalization: bool = False
@@ -26,12 +33,30 @@ class GogoDreamWaQPPOAlgorithmCfg(RslRlPpoAlgorithmCfg):
     class_name: str = "DreamWaQPPO"
     cenet_estimation_coef: float = 1.0
     cenet_reconstruction_coef: float = 1.0
+    cenet_learning_rate: float = 1.0e-3
     cenet_kl_beta: float = 1.0
     cenet_reconstruction_target: str = "next"
     adaboot: bool = True
     adaboot_reward_buffer_size: int = 256
     adaboot_min_probability: float = 0.0
     adaboot_max_probability: float = 1.0
+
+
+@configclass
+class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
+    class_name: str = "DreamWaQAMPPPO"
+    amp_manifest_path: str = str(
+        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v1/manifest.json"
+    )
+    amp_max_weight: float = 0.02
+    amp_anchor_kl_coef: float = 0.02
+    amp_discriminator_hidden_dims: list[int] = [128, 64]
+    amp_discriminator_lr: float = 2.0e-5
+    amp_replay_buffer_size: int = 100_000
+    amp_batch_size: int = 256
+    amp_discriminator_updates: int = 1
+    amp_gradient_penalty_coef: float = 10.0
+    amp_instance_noise_std: float = 0.10
 
 
 @configclass
@@ -642,6 +667,193 @@ class GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg(GogoA1PaceDreamWaQFlatSta
         self.policy.actor_obs_normalization = True
         self.policy.critic_obs_normalization = True
         self.policy.velocity_target_normalization = True
+
+
+@configclass
+class GogoA1PaceDreamWaQFlatStartOnlineRMSDetachedPPORunnerCfg(
+    GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg
+):
+    experiment_name = "gogo_a1_pace_dreamwaq_flat_start_online_rms_detached_v0"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.policy.detach_cenet_for_actor = True
+
+
+@configclass
+class GogoA1PaceDreamWaQMinimalPPORunnerCfg(
+    GogoA1PaceDreamWaQFlatStartOnlineRMSDetachedPPORunnerCfg
+):
+    """最小奖励、OnlineRMS、CENet actor 路径断梯度的从头训练 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_minimal_from_scratch_v0"
+    max_iterations = 500
+    save_interval = 25
+
+
+@configclass
+class GogoA1PaceDreamWaQMinimalFullSpeedPPORunnerCfg(GogoA1PaceDreamWaQMinimalPPORunnerCfg):
+    """只改变命令范围的 FullSpeed 续训实验。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_minimal_full_speed_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQMinimalFullSpeedJointPowerPPORunnerCfg(
+    GogoA1PaceDreamWaQMinimalFullSpeedPPORunnerCfg
+):
+    """FullSpeed joint-power A/B 治疗组 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_minimal_full_speed_joint_power_v0"
+
+
+@configclass
+class GogoA1PaceDreamWaQPaperRewardsFullSpeedPPORunnerCfg(GogoA1PaceDreamWaQMinimalFullSpeedPPORunnerCfg):
+    """PaperRewards FullSpeed 随机初始化训练 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_paper_rewards_full_speed_v0"
+    max_iterations = 1000
+
+
+@configclass
+class GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg(
+    GogoA1PaceDreamWaQPaperRewardsFullSpeedPPORunnerCfg
+):
+    """只改变实验目录和训练时长的混合地形 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_paper_rewards_mixed_terrain_v0"
+    max_iterations = 500
+
+
+@configclass
+class GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg(
+    GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg
+):
+    """从 model_299 接入混合地形、初始等级 0～3 的兼容 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_paper_rewards_mixed_terrain_init_level3_v0"
+    max_iterations = 500
+    save_interval = 25
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg):
+    """低权重、门控式 DreamWaQ + AMP 微调 runner。"""
+
+    class_name = "DreamWaQAMPOnPolicyRunner"
+    experiment_name = "gogo_a1_pace_dreamwaq_amp_v0"
+    max_iterations = 100
+    algorithm = GogoDreamWaQAMPAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        cenet_estimation_coef=1.0,
+        cenet_reconstruction_coef=0.25,
+        cenet_kl_beta=0.02,
+        adaboot=True,
+    )
+
+
+@configclass
+class GogoA1PaceDreamWaQReferencePPORunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg):
+    """稳定起点：低探索噪声、确定性 CENet，并逐步启用真实速度引导。"""
+
+    class_name = "DreamWaQOnPolicyRunner"
+    experiment_name = "gogo_a1_pace_dreamwaq_reference_v0"
+    max_iterations = 20_000
+    save_interval = 500
+    policy = GogoDreamWaQActorCriticCfg(
+        init_noise_std=0.6,
+        min_action_std=0.10,
+        max_action_std=2.0,
+        actor_obs_normalization=False,
+        critic_obs_normalization=False,
+        velocity_target_normalization=False,
+        actor_hidden_dims=[512, 256, 128],
+        critic_hidden_dims=[512, 256, 128],
+        activation="elu",
+        history_length=5,
+        history_includes_current=True,
+        current_obs_dim=45,
+        velocity_dim=3,
+        context_dim=16,
+        history_obs_group="policy",
+        velocity_target_group="velocity_target",
+        critic_velocity_slice=None,
+        actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+        actor_cenet_mode="deterministic",
+        cenet_sample_velocity=False,
+        cenet_decoder_hidden_dims=[128, 128],
+        detach_cenet_for_actor=True,
+    )
+    algorithm = GogoDreamWaQPPOAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        cenet_learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        cenet_estimation_coef=1.0,
+        cenet_reconstruction_coef=1.0,
+        cenet_kl_beta=1.0,
+        cenet_reconstruction_target="current",
+        adaboot=True,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # Re-assert Reference's contract after parent post-init hooks.
+        self.policy.init_noise_std = 0.6
+        self.policy.actor_cenet_mode = "deterministic"
+        self.policy.cenet_sample_velocity = False
+        self.policy.detach_cenet_for_actor = True
+        self.policy.actor_obs_normalization = False
+        self.policy.critic_obs_normalization = False
+        self.policy.velocity_target_normalization = False
+        self.algorithm.adaboot = True
+
+
+@configclass
+class GogoA1PaceDreamWaQReferenceTaskWeightedPPORunnerCfg(GogoA1PaceDreamWaQReferencePPORunnerCfg):
+    """A/B 组：提高速度和姿态权重的短期验证 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_reference_task_weighted_v0"
+    max_iterations = 100
+    save_interval = 25
+
+
+@configclass
+class GogoA1PaceDreamWaQReferenceVelocityWeightedPPORunnerCfg(GogoA1PaceDreamWaQReferencePPORunnerCfg):
+    """只提高速度跟踪奖励的单变量 A/B runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_reference_velocity_weighted_v0"
+    max_iterations = 100
+    save_interval = 25
+
+
+@configclass
+class GogoA1PaceDreamWaQReferenceInit0PPORunnerCfg(GogoA1PaceDreamWaQReferencePPORunnerCfg):
+    """最低初始地形等级的严格 Reference 诊断 runner。"""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_reference_init0_v0"
+    max_iterations = 500
+    save_interval = 25
 
 
 @configclass

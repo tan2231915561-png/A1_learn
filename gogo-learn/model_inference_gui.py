@@ -13,12 +13,24 @@ from tkinter import filedialog, messagebox, ttk
 WORKTREE = Path(__file__).resolve().parents[1]
 ISAACLAB_PYTHON = Path(r"D:\NVIDIA\env_isaaclab\Scripts\python.exe")
 PLAY_SCRIPT = WORKTREE / "training" / "isaaclab_dreamwaq_teleop_follow.py"
+REFERENCE_EXPERIMENT = "gogo_a1_pace_dreamwaq_reference_v0"
 PACE_TASKS = {
+    "Reference DreamWaQ GUI": "Gogo-A1-PACE-DreamWaQ-Reference-Play-v0",
     "FlatStart OnlineRMS GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-v0",
     "MidRough GUI": "Gogo-A1-PACE-DreamWaQ-MidRough-Play-v0",
     "RoughGeo GUI": "Gogo-A1-PACE-DreamWaQ-RoughGeo-Play-v0",
     "FlatStart GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-Play-v0",
 }
+
+
+def latest_reference_checkpoint() -> str:
+    """Return the newest local pure-DreamWaQ checkpoint, if one exists."""
+
+    root = WORKTREE / "logs" / "rsl_rl" / REFERENCE_EXPERIMENT
+    checkpoints = list(root.glob("**/model_*.pt"))
+    if not checkpoints:
+        return ""
+    return str(max(checkpoints, key=lambda path: path.stat().st_mtime))
 
 
 class InferenceLauncher(tk.Tk):
@@ -28,7 +40,7 @@ class InferenceLauncher(tk.Tk):
         self.geometry("720x250")
         self.minsize(620, 220)
         self.checkpoint = tk.StringVar(value=initial_checkpoint)
-        self.task_label = tk.StringVar(value="FlatStart OnlineRMS GUI")
+        self.task_label = tk.StringVar(value="Reference DreamWaQ GUI")
         self.num_envs = tk.StringVar(value="1")
         self.steps = tk.StringVar(value="0")
         self.status = tk.StringVar(value="Select a checkpoint")
@@ -129,4 +141,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=str, default="", help="Pre-fill the checkpoint selector.")
     args = parser.parse_args()
-    InferenceLauncher(initial_checkpoint=args.checkpoint).mainloop()
+    initial_checkpoint = args.checkpoint or latest_reference_checkpoint()
+    InferenceLauncher(initial_checkpoint=initial_checkpoint).mainloop()

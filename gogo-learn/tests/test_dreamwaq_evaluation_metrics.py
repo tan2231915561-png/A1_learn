@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import math
+import unittest
+from pathlib import Path
+
+import torch
+
+from gogo_learn.dreamwaq.evaluation_metrics import (
+    com_to_support_center_body_xy,
+    foot_stance_widths_body_yaw,
+    load_fractions,
+    load_weighted_support_center_xy,
+    masked_tensor_mean,
+    valid_load_fraction_mean,
+    validate_body_masses,
+    vertical_foot_loads,
+    whole_body_com,
+)
+
+
+class DreamWaQEvaluationMetricsTest(unittest.TestCase):
+    def test_evaluator_resets_before_recording_rollout_start(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+
+        reset_index = evaluator.index("env.reset()")
+        start_index = evaluator.index("start_pos = robot.data.root_pos_w[:, :2].clone()")
+        self.assertLess(reset_index, start_index)
+
+    def test_evaluator_integrates_world_velocity_for_displacement(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("world_velocity_samples", evaluator)
+        self.assertIn("robot.data.root_lin_vel_w", evaluator)
+        self.assertIn("integrated_displacement", evaluator)
+        self.assertIn("root_yaw_samples", evaluator)
+        self.assertIn("world_vx_mean", evaluator)
+        self.assertIn("body_integrated_displacement", evaluator)
+        self.assertIn("integrated_forward_body_mean", evaluator)
+
+    def test_evaluator_always_collects_support_metrics_with_actual_masses(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('CANONICAL_FOOT_BODY_NAMES = ["FL_foot", "FR_foot", "RL_foot", "RR_foot"]', evaluator)
+        self.assertRegex(
+            evaluator,
+            r"contact_sensor\.find_bodies\(\s*CANONICAL_FOOT_BODY_NAMES,\s*preserve_order=True",
+        )
+        self.assertIn("contact_foot_names != CANONICAL_FOOT_BODY_NAMES", evaluator)
+        self.assertIn("robot.root_physx_view.get_masses()", evaluator)
+        self.assertEqual(evaluator.count("robot.root_physx_view.get_masses()"), 1)
+        self.assertLess(
+            evaluator.index("robot.root_physx_view.get_masses()"),
+            evaluator.index("with torch.inference_mode():"),
+        )
+        self.assertIn("validate_body_masses(body_masses)", evaluator)
+        self.assertIn("validate_masses=False", evaluator)
+        self.assertIn("metric_sample_valid = ~done_flat", evaluator)
+        self.assertIn("metric_sample_valid_samples.append", evaluator)
+        self.assertIn("masked_tensor_mean(", evaluator)
+        self.assertNotIn("all(torch.isfinite", evaluator)
+        self.assertIn('"foot_vertical_load_mean_n"', evaluator)
+        self.assertIn('"front_load_fraction_mean"', evaluator)
+        self.assertIn('"rear_load_fraction_mean"', evaluator)
+        self.assertIn('"left_load_fraction_mean"', evaluator)
+        self.assertIn('"right_load_fraction_mean"', evaluator)
+        self.assertIn('"whole_body_com_height_mean_m"', evaluator)
+        self.assertIn('"com_to_support_center_body_xy_mean_m"', evaluator)
+        self.assertIn('"com_to_support_center_body_xy_std_m"', evaluator)
+        self.assertIn('"com_to_support_center_body_xy_abs_p95_m"', evaluator)
+        self.assertIn('"valid_support_fraction"', evaluator)
+        self.assertIn("support_offset_mean = None", evaluator)
+        self.assertIn("valid_load_fraction_mean(", evaluator)
+
+    def test_equal_loads_preserve_canonical_order_and_split_evenly(self) -> None:
+        net_forces_w = torch.tensor(
+            [[[3.0, -4.0, 10.0], [0.0, 0.0, 10.0], [1.0, 2.0, 10.0], [-1.0, -2.0, 10.0]]]
+        )
+
+        loads = vertical_foot_loads(net_forces_w)
+        fractions, valid = load_fractions(loads)
+
+        self.assertTrue(torch.equal(loads, torch.tensor([[10.0, 10.0, 10.0, 10.0]])))
+        self.assertTrue(torch.equal(loads.mean(dim=0), torch.tensor([10.0, 10.0, 10.0, 10.0])))
+        self.assertTrue(torch.allclose(fractions, torch.full((1, 4), 0.5)))
+        self.assertTrue(torch.equal(valid, torch.tensor([True])))
+
+    def test_vertical_loads_clamp_downward_force_to_zero(self) -> None:
+        net_forces_w = torch.tensor([[[0.0, 0.0, -7.0], [0.0, 0.0, 3.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]])
+
+        loads = vertical_foot_loads(net_forces_w)
+
+        self.assertTrue(torch.equal(loads, torch.tensor([[0.0, 3.0, 0.0, 1.0]])))
+
+    def test_front_heavy_load_has_expected_front_rear_fractions(self) -> None:
+        loads = torch.tensor([[30.0, 30.0, 10.0, 10.0]])
+
+        fractions, valid = load_fractions(loads)
+
+        expected = torch.tensor([[0.75, 0.25, 0.50, 0.50]])
+        self.assertTrue(torch.allclose(fractions, expected))
+        self.assertTrue(bool(valid.item()))
+
+    def test_left_right_load_distribution_uses_fl_fr_rl_rr_order(self) -> None:
+        loads = torch.tensor([[20.0, 5.0, 30.0, 5.0]])
+
+        fractions, valid = load_fractions(loads)
+
+        expected = torch.tensor([[25.0 / 60.0, 35.0 / 60.0, 50.0 / 60.0, 10.0 / 60.0]])
+        self.assertTrue(torch.allclose(fractions, expected))
+        self.assertTrue(bool(valid.item()))
+
+    def test_whole_body_com_uses_actual_body_masses(self) -> None:
+        body_com_pos_w = torch.tensor(
+            [[[0.0, 0.0, 0.0], [2.0, 4.0, 1.0], [4.0, 0.0, 2.0]]]
+        )
+        body_masses = torch.tensor([[1.0, 2.0, 1.0]])
+
+        com_w = whole_body_com(body_com_pos_w, body_masses)
+
+        self.assertTrue(torch.allclose(com_w, torch.tensor([[2.0, 2.0, 1.0]])))
+
+    def test_whole_body_com_rejects_nonpositive_and_nonfinite_masses(self) -> None:
+        body_com_pos_w = torch.zeros(1, 2, 3)
+
+        for body_masses in (
+            torch.tensor([[0.0, 1.0]]),
+            torch.tensor([[-1.0, 2.0]]),
+            torch.tensor([[float("nan"), 1.0]]),
+        ):
+            with self.subTest(body_masses=body_masses):
+                with self.assertRaises(ValueError):
+                    validate_body_masses(body_masses)
+                with self.assertRaises(ValueError):
+                    whole_body_com(body_com_pos_w, body_masses)
+
+    def test_yaw_rotation_reports_forward_and_left_body_offsets(self) -> None:
+        half_sqrt_two = math.sqrt(0.5)
+        com_w = torch.tensor([[0.0, 1.0, 0.4], [-1.0, 0.0, 0.4]])
+        support_center_xy_w = torch.zeros(2, 2)
+        root_quat_w = torch.tensor(
+            [
+                [half_sqrt_two, 0.0, 0.0, half_sqrt_two],
+                [half_sqrt_two, 0.0, 0.0, half_sqrt_two],
+            ]
+        )
+
+        offsets_b = com_to_support_center_body_xy(com_w, support_center_xy_w, root_quat_w)
+
+        self.assertTrue(torch.allclose(offsets_b[0], torch.tensor([1.0, 0.0]), atol=1.0e-6))
+        self.assertTrue(torch.allclose(offsets_b[1], torch.tensor([0.0, 1.0]), atol=1.0e-6))
+
+    def test_stance_widths_use_fl_fr_rl_rr_and_report_crossing(self) -> None:
+        foot_pos_w = torch.tensor(
+            [[[0.2, 0.16, 0.0], [0.2, -0.16, 0.0], [-0.2, 0.14, 0.0], [-0.2, -0.14, 0.0]]]
+        )
+        root_pos_w = torch.zeros(1, 3)
+        root_quat_w = torch.tensor([[1.0, 0.0, 0.0, 0.0]])
+
+        front, rear, crossed = foot_stance_widths_body_yaw(foot_pos_w, root_pos_w, root_quat_w)
+
+        self.assertTrue(torch.allclose(front, torch.tensor([0.32])))
+        self.assertTrue(torch.allclose(rear, torch.tensor([0.28])))
+        self.assertFalse(bool(crossed.item()))
+
+    def test_stance_widths_mark_any_leg_across_centerline(self) -> None:
+        foot_pos_w = torch.tensor(
+            [[[0.2, -0.01, 0.0], [0.2, -0.16, 0.0], [-0.2, 0.14, 0.0], [-0.2, -0.14, 0.0]]]
+        )
+
+        _, _, crossed = foot_stance_widths_body_yaw(
+            foot_pos_w,
+            torch.zeros(1, 3),
+            torch.tensor([[1.0, 0.0, 0.0, 0.0]]),
+        )
+
+        self.assertTrue(bool(crossed.item()))
+
+    def test_zero_load_is_finite_and_marks_support_invalid(self) -> None:
+        loads = torch.zeros(2, 4)
+        foot_pos_w = torch.tensor(
+            [
+                [[1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0], [-1.0, -1.0, 0.0]],
+                [[2.0, 2.0, 0.0], [2.0, -2.0, 0.0], [-2.0, 2.0, 0.0], [-2.0, -2.0, 0.0]],
+            ]
+        )
+
+        fractions, fraction_valid = load_fractions(loads)
+        support_center_xy_w, support_valid = load_weighted_support_center_xy(foot_pos_w, loads)
+
+        self.assertTrue(torch.isfinite(fractions).all())
+        self.assertTrue(torch.isfinite(support_center_xy_w).all())
+        self.assertFalse(fraction_valid.any())
+        self.assertFalse(support_valid.any())
+
+    def test_asymmetric_load_has_expected_support_center(self) -> None:
+        foot_pos_w = torch.tensor(
+            [[[1.0, 1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0], [-1.0, -1.0, 0.0]]]
+        )
+        loads = torch.tensor([[4.0, 1.0, 2.0, 1.0]])
+
+        support_center_xy_w, valid = load_weighted_support_center_xy(foot_pos_w, loads)
+
+        self.assertTrue(torch.allclose(support_center_xy_w, torch.tensor([[0.25, 0.5]])))
+        self.assertTrue(bool(valid.item()))
+
+    def test_masked_tensor_mean_excludes_done_reset_samples(self) -> None:
+        values = torch.tensor(
+            [
+                [[10.0, 20.0], [1000.0, 2000.0]],
+                [[30.0, 40.0], [3000.0, 4000.0]],
+            ]
+        )
+        dones = torch.tensor([[False, True], [False, True]])
+
+        mean, has_valid = masked_tensor_mean(values, ~dones)
+
+        self.assertTrue(torch.allclose(mean, torch.tensor([20.0, 30.0])))
+        self.assertTrue(bool(has_valid.item()))
+
+    def test_masked_tensor_mean_all_done_is_finite_and_invalid(self) -> None:
+        values = torch.tensor([[1.0, 2.0], [3.0, 4.0]])
+        metric_sample_valid = torch.zeros(2, 2, dtype=torch.bool)
+
+        mean, has_valid = masked_tensor_mean(values, metric_sample_valid)
+
+        self.assertTrue(torch.isfinite(mean).all())
+        self.assertFalse(bool(has_valid.item()))
+
+    def test_load_fraction_mean_excludes_invalid_support_samples(self) -> None:
+        fractions = torch.tensor(
+            [
+                [[0.5, 0.5, 0.5, 0.5], [0.0, 0.0, 0.0, 0.0]],
+                [[0.75, 0.25, 0.5, 0.5], [0.0, 0.0, 0.0, 0.0]],
+            ]
+        )
+        valid = torch.tensor([[True, False], [True, False]])
+
+        mean, has_valid = valid_load_fraction_mean(fractions, valid)
+        empty_mean, empty_has_valid = valid_load_fraction_mean(torch.zeros(1, 2, 4), torch.zeros(1, 2, dtype=torch.bool))
+
+        self.assertTrue(torch.allclose(mean, torch.tensor([0.625, 0.375, 0.5, 0.5])))
+        self.assertTrue(bool(has_valid.item()))
+        self.assertTrue(torch.isfinite(empty_mean).all())
+        self.assertFalse(bool(empty_has_valid.item()))
+
+if __name__ == "__main__":
+    unittest.main()

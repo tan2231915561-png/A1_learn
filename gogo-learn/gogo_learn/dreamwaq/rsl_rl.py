@@ -29,6 +29,7 @@ class DreamWaQPPO(PPO):
         cenet_reconstruction_coef: float = 1.0,
         cenet_kl_beta: float = 1.0,
         cenet_reconstruction_target: str = "next",
+        cenet_learning_rate: float | None = None,
         adaboot: bool = True,
         adaboot_reward_buffer_size: int = 256,
         adaboot_min_probability: float = 0.0,
@@ -40,6 +41,24 @@ class DreamWaQPPO(PPO):
         if optimizer != "adam":
             raise ValueError(f"RSL-RL 3.0.1 DreamWaQPPO only supports optimizer='adam', got {optimizer!r}")
         super().__init__(*args, **kwargs)
+        base_learning_rate = float(getattr(self, "learning_rate", kwargs.get("learning_rate", 1.0e-3)))
+        self.cenet_learning_rate = base_learning_rate if cenet_learning_rate is None else float(cenet_learning_rate)
+        self.cenet_optimizer = None
+        self._cenet_parameters: list[torch.nn.Parameter] = []
+        self._rl_parameters: list[torch.nn.Parameter] = []
+        policy = getattr(self, "policy", None)
+        if policy is not None and hasattr(policy, "cenet") and hasattr(policy, "actor"):
+            actor_core = getattr(policy.actor, "actor_core", None)
+            if actor_core is None:
+                raise TypeError("DreamWaQ actor must expose actor_core for the split PPO/CENet optimizer contract")
+            self._cenet_parameters = list(policy.cenet.parameters())
+            self._rl_parameters = list(actor_core.parameters()) + list(policy.critic.parameters())
+            if hasattr(policy, "std"):
+                self._rl_parameters.append(policy.std)
+            elif hasattr(policy, "log_std"):
+                self._rl_parameters.append(policy.log_std)
+            self.optimizer = torch.optim.Adam(self._rl_parameters, lr=self.learning_rate)
+            self.cenet_optimizer = torch.optim.Adam(self._cenet_parameters, lr=self.cenet_learning_rate)
         self.cenet_estimation_coef = float(cenet_estimation_coef)
         self.cenet_reconstruction_coef = float(cenet_reconstruction_coef)
         self.cenet_kl_beta = float(cenet_kl_beta)
@@ -112,7 +131,7 @@ class DreamWaQPPO(PPO):
         super().process_env_step(obs, rewards, dones, extras)
 
     def update(self) -> dict[str, float]:
-        """联合更新 PPO 与 CENet；一个 optimizer 同时更新 actor、critic 和 estimator。"""
+        """使用隔离的优化器分别更新 PPO 与 CENet。"""
 
         mean_value_loss = 0.0
         mean_surrogate_loss = 0.0
@@ -121,6 +140,7 @@ class DreamWaQPPO(PPO):
         mean_cenet_reconstruction_loss = 0.0
         mean_cenet_kl_loss = 0.0
         mean_cenet_loss = 0.0
+        mean_extra_losses: dict[str, float] = {}
         mean_rnd_loss = 0.0 if self.rnd else None
         mean_symmetry_loss = 0.0 if self.symmetry else None
 
@@ -203,7 +223,18 @@ class DreamWaQPPO(PPO):
                 value_loss = (returns_batch - value_batch).pow(2).mean()
 
             # 标准 PPO 目标：策略裁剪损失 + value 损失 - 探索熵。
-            loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
+            policy_loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
+
+            extra_losses = self.extra_policy_losses(
+                obs_batch=obs_batch[:original_batch_size],
+                current_mean=mu_batch,
+                current_std=sigma_batch,
+                privileged_velocity=(None if privileged_velocity is None else privileged_velocity[:original_batch_size]),
+                use_estimator_mask=(None if use_estimator_mask is None else use_estimator_mask[:original_batch_size]),
+            )
+            for name, extra_loss in extra_losses.items():
+                policy_loss = policy_loss + extra_loss
+                mean_extra_losses[name] = mean_extra_losses.get(name, 0.0) + float(extra_loss.detach().item())
 
             target_velocity = self.policy.get_critic_velocity_target(obs_batch)
             if self.cenet_reconstruction_target == "next":
@@ -219,13 +250,11 @@ class DreamWaQPPO(PPO):
                 next_obs=reconstruction_next_obs,
                 reconstruction_mask=reconstruction_mask,
             )
-            # DreamWaQ 辅助目标随后加到同一次反向传播中。
             weighted_cenet_loss = (
                 self.cenet_estimation_coef * cenet_losses["estimation"]
                 + self.cenet_reconstruction_coef * cenet_losses["reconstruction"]
                 + self.cenet_kl_beta * cenet_losses["kl"]
             )
-            loss = loss + weighted_cenet_loss
 
             symmetry_loss = None
             if self.symmetry:
@@ -243,7 +272,7 @@ class DreamWaQPPO(PPO):
                     mean_actions_batch[original_batch_size:], actions_mean_symm_batch.detach()[original_batch_size:]
                 )
                 if self.symmetry["use_mirror_loss"]:
-                    loss += self.symmetry["mirror_loss_coeff"] * symmetry_loss
+                    policy_loss += self.symmetry["mirror_loss_coeff"] * symmetry_loss
                 else:
                     symmetry_loss = symmetry_loss.detach()
 
@@ -256,8 +285,21 @@ class DreamWaQPPO(PPO):
                 target_embedding = self.rnd.target(rnd_state_batch).detach()
                 rnd_loss = torch.nn.MSELoss()(predicted_embedding, target_embedding)
 
-            self.optimizer.zero_grad()
-            loss.backward()
+            if self.cenet_optimizer is None:
+                self.optimizer.zero_grad()
+                combined_loss = policy_loss + weighted_cenet_loss
+                self._require_finite_tensor("DreamWaQ combined loss", combined_loss)
+                combined_loss.backward()
+            else:
+                self.optimizer.zero_grad()
+                self.cenet_optimizer.zero_grad()
+                self._require_finite_tensor("PPO loss", policy_loss)
+                self._require_finite_tensor("CENet loss", weighted_cenet_loss)
+                policy_loss.backward()
+                for parameter in self._cenet_parameters:
+                    parameter.grad = None
+                self.cenet_optimizer.zero_grad()
+                weighted_cenet_loss.backward()
             if self.rnd:
                 self.rnd_optimizer.zero_grad()
                 rnd_loss.backward()
@@ -265,8 +307,23 @@ class DreamWaQPPO(PPO):
             if self.is_multi_gpu:
                 self.reduce_parameters()
 
-            nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
-            self.optimizer.step()
+            if self.cenet_optimizer is None:
+                combined_parameters = list(self.policy.parameters())
+                self._require_finite_gradients("DreamWaQ combined", combined_parameters)
+                nn.utils.clip_grad_norm_(combined_parameters, self.max_grad_norm, error_if_nonfinite=True)
+                self.optimizer.step()
+                self.policy.project_action_std_()
+                self._require_finite_parameters("DreamWaQ combined", combined_parameters)
+            else:
+                self._require_finite_gradients("PPO", self._rl_parameters)
+                self._require_finite_gradients("CENet", self._cenet_parameters)
+                nn.utils.clip_grad_norm_(self._rl_parameters, self.max_grad_norm, error_if_nonfinite=True)
+                nn.utils.clip_grad_norm_(self._cenet_parameters, self.max_grad_norm, error_if_nonfinite=True)
+                self.optimizer.step()
+                self.policy.project_action_std_()
+                self._require_finite_parameters("PPO", self._rl_parameters)
+                self.cenet_optimizer.step()
+                self._require_finite_parameters("CENet", self._cenet_parameters)
             if self.rnd_optimizer:
                 self.rnd_optimizer.step()
 
@@ -294,6 +351,8 @@ class DreamWaQPPO(PPO):
             mean_rnd_loss /= num_updates
         if mean_symmetry_loss is not None:
             mean_symmetry_loss /= num_updates
+        for name in mean_extra_losses:
+            mean_extra_losses[name] /= num_updates
 
         self.storage.clear()
 
@@ -311,7 +370,38 @@ class DreamWaQPPO(PPO):
             loss_dict["rnd"] = mean_rnd_loss
         if self.symmetry:
             loss_dict["symmetry"] = mean_symmetry_loss
+        loss_dict.update(mean_extra_losses)
         return loss_dict
+
+    @staticmethod
+    def _require_finite_tensor(label: str, value: torch.Tensor) -> None:
+        if not bool(torch.isfinite(value).all()):
+            raise FloatingPointError(f"{label} contains non-finite values")
+
+    @staticmethod
+    def _require_finite_gradients(label: str, parameters: list[torch.nn.Parameter]) -> None:
+        bad = [index for index, parameter in enumerate(parameters) if parameter.grad is not None and not bool(torch.isfinite(parameter.grad).all())]
+        if bad:
+            raise FloatingPointError(f"{label} gradients contain non-finite values at parameter indices {bad}")
+
+    @staticmethod
+    def _require_finite_parameters(label: str, parameters: list[torch.nn.Parameter]) -> None:
+        bad = [index for index, parameter in enumerate(parameters) if not bool(torch.isfinite(parameter).all())]
+        if bad:
+            raise FloatingPointError(f"{label} parameters contain non-finite values at indices {bad}")
+
+    def extra_policy_losses(
+        self,
+        *,
+        obs_batch,
+        current_mean: torch.Tensor,
+        current_std: torch.Tensor,
+        privileged_velocity: torch.Tensor | None,
+        use_estimator_mask: torch.Tensor | None,
+    ) -> dict[str, torch.Tensor]:
+        """Hook for policy-only regularizers; base DreamWaQ has none."""
+        del obs_batch, current_mean, current_std, privileged_velocity, use_estimator_mask
+        return {}
 
     def _adapt_learning_rate(
         self,
@@ -329,6 +419,7 @@ class DreamWaQPPO(PPO):
                 axis=-1,
             )
             kl_mean = torch.mean(kl)
+            self._require_finite_tensor("adaptive PPO KL", kl_mean)
             if self.is_multi_gpu:
                 torch.distributed.all_reduce(kl_mean, op=torch.distributed.ReduceOp.SUM)
                 kl_mean /= self.gpu_world_size

@@ -9,12 +9,17 @@ def _register_dreamwaq_rsl_rl_classes() -> None:
     try:
         import rsl_rl.runners.on_policy_runner as on_policy_runner
         from gogo_learn.dreamwaq import DreamWaQActorCritic
+        from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO, DreamWaQAMPOnPolicyRunner
         from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO
+        from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner
     except ModuleNotFoundError:
         return
 
     on_policy_runner.DreamWaQActorCritic = DreamWaQActorCritic
     on_policy_runner.DreamWaQPPO = DreamWaQPPO
+    on_policy_runner.DreamWaQAMPPPO = DreamWaQAMPPPO
+    on_policy_runner.DreamWaQAMPOnPolicyRunner = DreamWaQAMPOnPolicyRunner
+    on_policy_runner.DreamWaQOnPolicyRunner = DreamWaQOnPolicyRunner
 
 
 _register_dreamwaq_rsl_rl_classes()
@@ -2076,6 +2081,324 @@ gym.register(
         "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartEnvCfg",
         "rsl_rl_cfg_entry_point": (
             f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartNominalPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQFlatStartOnlineRMSPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-Detached-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartEnvCfg",
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQFlatStartOnlineRMSDetachedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-FlatStart-OnlineRMS-Detached-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_env_cfg:GogoA1PaceDreamWaQFlatStartNominalPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQFlatStartOnlineRMSDetachedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FromScratch-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQMinimalEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQMinimalPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FromScratch-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQMinimalPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQMinimalPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FullSpeed-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQMinimalFullSpeedEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQMinimalFullSpeedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FullSpeed-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQMinimalFullSpeedPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQMinimalFullSpeedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FullSpeed-JointPower-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:"
+            "GogoA1PaceDreamWaQMinimalFullSpeedJointPowerEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQMinimalFullSpeedJointPowerPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Minimal-FullSpeed-JointPower-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:"
+            "GogoA1PaceDreamWaQMinimalFullSpeedJointPowerPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQMinimalFullSpeedJointPowerPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-FullSpeed-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQPaperRewardsFullSpeedEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQPaperRewardsFullSpeedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-FullSpeed-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_minimal_env_cfg:GogoA1PaceDreamWaQPaperRewardsFullSpeedPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQPaperRewardsFullSpeedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-MixedTerrain-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_mixed_terrain_env_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-MixedTerrain-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_mixed_terrain_env_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-MixedTerrain-InitLevel3-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_mixed_terrain_env_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-PaperRewards-MixedTerrain-InitLevel3-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_mixed_terrain_env_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-AMP-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQAMPRunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-AMP-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPPlayEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQAMPRunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferenceEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferencePPORunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferencePlayEnvCfg",
+        "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferencePPORunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-TaskWeighted-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferenceTaskWeightedEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferenceTaskWeightedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-TaskWeighted-Play-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferenceTaskWeightedPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferenceTaskWeightedPPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-Init0-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferenceInit0EnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferenceInit0PPORunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-Reference-VelocityWeighted-v0",
+    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_reference_env_cfg:GogoA1PaceDreamWaQReferenceVelocityWeightedEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQReferenceVelocityWeightedPPORunnerCfg"
         ),
     },
 )

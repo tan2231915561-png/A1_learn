@@ -491,6 +491,25 @@ if __name__ == "__main__":
         1,
     )
     source = source.replace(
+        "    if agent_cfg.class_name == \"OnPolicyRunner\":\n"
+        "        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)\n"
+        "    elif agent_cfg.class_name == \"DistillationRunner\":\n",
+        "    if agent_cfg.class_name == \"OnPolicyRunner\":\n"
+        "        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)\n"
+        "    elif agent_cfg.class_name == \"DreamWaQOnPolicyRunner\":\n"
+        "        import rsl_rl.runners.on_policy_runner as _gogo_runner_module\n"
+        "        runner = _gogo_runner_module.DreamWaQOnPolicyRunner(\n"
+        "            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device\n"
+        "        )\n"
+        "    elif agent_cfg.class_name == \"DreamWaQAMPOnPolicyRunner\":\n"
+        "        import rsl_rl.runners.on_policy_runner as _gogo_runner_module\n"
+        "        runner = _gogo_runner_module.DreamWaQAMPOnPolicyRunner(\n"
+        "            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device\n"
+        "        )\n"
+        "    elif agent_cfg.class_name == \"DistillationRunner\":\n",
+        1,
+    )
+    source = source.replace(
         "    agent_cfg.max_iterations = (\n"
         "        args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations\n"
         "    )\n",

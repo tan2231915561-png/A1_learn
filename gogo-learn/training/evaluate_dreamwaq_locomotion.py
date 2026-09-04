@@ -20,6 +20,10 @@ from isaaclab.app import AppLauncher
 import cli_args
 
 
+CANONICAL_FOOT_BODY_NAMES = ["FL_foot", "FR_foot", "RL_foot", "RR_foot"]
+FEET_ORDER = ["FL", "FR", "RL", "RR"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate DreamWaQ command tracking without rendering.")
     parser.add_argument("--task", default="Gogo-A1-DreamWaQ-Warmup-Play-v0")
@@ -118,6 +122,17 @@ def main() -> int:
         from rsl_rl.runners import OnPolicyRunner
 
         import isaaclab_ext.a1_locomotion  # noqa: F401
+        from gogo_learn.dreamwaq.evaluation_metrics import (
+            com_to_support_center_body_xy,
+            foot_stance_widths_body_yaw,
+            load_fractions,
+            load_weighted_support_center_xy,
+            masked_tensor_mean,
+            valid_load_fraction_mean,
+            validate_body_masses,
+            vertical_foot_loads,
+            whole_body_com,
+        )
         from training.isaaclab_train import _gogo_verify_a1_motor_runtime
 
         if not args.checkpoint:
@@ -161,14 +176,33 @@ def main() -> int:
         env = gym.make(args.task, cfg=env_cfg)
         _gogo_verify_a1_motor_runtime(env, args.task)
         env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+        print("[INFO] Evaluation vector environment ready", flush=True)
 
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        print("[INFO] Evaluation runner ready", flush=True)
         runner.load(args.checkpoint)
+        print(f"[INFO] Evaluation checkpoint loaded: {args.checkpoint}", flush=True)
         policy = runner.get_inference_policy(device=env.unwrapped.device)
         policy_nn = runner.alg.policy
 
         base_env = env.unwrapped
         robot = base_env.scene["robot"]
+        contact_sensor = base_env.scene.sensors["contact_forces"]
+        foot_body_ids, foot_body_names = robot.find_bodies(CANONICAL_FOOT_BODY_NAMES, preserve_order=True)
+        contact_foot_ids, contact_foot_names = contact_sensor.find_bodies(
+            CANONICAL_FOOT_BODY_NAMES,
+            preserve_order=True,
+        )
+        if foot_body_names != CANONICAL_FOOT_BODY_NAMES or contact_foot_names != CANONICAL_FOOT_BODY_NAMES:
+            raise RuntimeError(
+                "canonical foot order mismatch: "
+                f"expected={CANONICAL_FOOT_BODY_NAMES}, robot={foot_body_names}, contact_sensor={contact_foot_names}"
+            )
+        body_masses = robot.root_physx_view.get_masses().to(device=robot.data.body_com_pos_w.device)
+        validate_body_masses(body_masses)
+        print("[INFO] Evaluation support metrics ready", flush=True)
+        # 先完成 IsaacLab 的初始随机化，再记录位移起点；否则起点可能仍是 clone 网格位置。
+        env.reset()
         command = base_env.command_manager.get_command("base_velocity")
         fixed_command = torch.tensor(
             [args.command_x, args.command_y, args.command_yaw],
@@ -179,11 +213,24 @@ def main() -> int:
         command[:] = fixed_command
         start_pos = robot.data.root_pos_w[:, :2].clone()
         velocity_samples = []
+        world_velocity_samples = []
+        root_yaw_samples = []
         command_samples = []
         action_samples = []
         reward_samples = []
         torque_samples = []
         cenet_samples = []
+        cenet_velocity_samples = []
+        cenet_velocity_target_samples = []
+        foot_vertical_load_samples = []
+        foot_load_fraction_samples = []
+        whole_body_com_height_samples = []
+        support_offset_body_xy_samples = []
+        valid_support_samples = []
+        metric_sample_valid_samples = []
+        front_stance_width_samples = []
+        rear_stance_width_samples = []
+        foot_centerline_crossing_samples = []
         foot_clearance_samples = []
         foot_height_error_samples = []
         foot_speed_xy_samples = []
@@ -205,15 +252,12 @@ def main() -> int:
         first_done_joint_limit_max = torch.zeros((base_env.num_envs,), dtype=torch.float32, device=base_env.device)
         terrain = base_env.scene["terrain"]
 
-        foot_body_ids = None
         height_scanner = None
         if args.diagnose_foot_clearance or args.diagnose_base_height:
             height_scanner = base_env.scene["height_scanner"]
-        if args.diagnose_foot_clearance:
-            foot_body_ids, _ = robot.find_bodies(["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True)
 
         def foot_clearance_stats() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-            if foot_body_ids is None or height_scanner is None:
+            if height_scanner is None:
                 zeros = torch.zeros(base_env.num_envs, dtype=torch.float32, device=base_env.device)
                 return zeros, zeros, zeros, zeros
             foot_pos_w = robot.data.body_pos_w[:, foot_body_ids, :]
@@ -261,6 +305,7 @@ def main() -> int:
             except ValueError as exc:
                 raise ValueError("--base_height_reference_targets must be a comma-separated float list") from exc
 
+        print(f"[INFO] Evaluation rollout starting: steps={args.steps}", flush=True)
         with torch.inference_mode():
             for step in range(args.steps):
                 command[:] = fixed_command
@@ -279,6 +324,7 @@ def main() -> int:
                 ) = foot_clearance_stats()
                 pre_step_base_height = base_height_relative()
                 pre_step_joint_limit_sum, pre_step_joint_limit_max = joint_limit_violation_stats()
+                pre_step_world_velocity = robot.data.root_lin_vel_w[:, :2].detach().clone()
                 if args.sample_actions:
                     actions = policy_nn.act(obs)
                 elif args.privileged_velocity:
@@ -300,28 +346,77 @@ def main() -> int:
                 cenet_output = getattr(policy_nn, "_last_cenet_output", None)
                 if cenet_output is not None:
                     cenet_samples.append(torch.cat((cenet_output.velocity, cenet_output.context), dim=-1).detach().clone())
+                    cenet_velocity_samples.append(
+                        policy_nn.get_raw_cenet_velocity(cenet_output.velocity).detach().clone()
+                    )
+                    cenet_velocity_target_samples.append(
+                        policy_nn.get_raw_critic_velocity_target(obs).detach().clone()
+                    )
                 if args.clip_policy_actions is not None:
                     actions = torch.clamp(actions, -float(args.clip_policy_actions), float(args.clip_policy_actions))
-                if not torch.isfinite(obs["policy"]).all() or not torch.isfinite(actions).all():
-                    raise RuntimeError(f"non-finite policy observation or action at evaluation step {step}")
                 _, rewards, dones, _ = env.step(actions.to(env.device))
+                # 用 reset 前的世界速度积分，避免终止后 IsaacLab 自动 reset 污染位置差分。
+                world_velocity_samples.append(pre_step_world_velocity)
+                root_yaw_samples.append(pre_step_yaw.detach().clone())
                 torque = robot.data.applied_torque
-                finite_robot_state = (
-                    torch.isfinite(robot.data.root_state_w).all()
-                    and torch.isfinite(robot.data.joint_pos).all()
-                    and torch.isfinite(robot.data.joint_vel).all()
-                )
-                if not finite_robot_state:
-                    raise RuntimeError(f"non-finite robot state at evaluation step {step}")
-                if not torch.isfinite(torque).all():
-                    raise RuntimeError(f"non-finite applied torque at evaluation step {step}")
                 done_flat = dones.to(dtype=torch.bool).flatten()
+                metric_sample_valid = ~done_flat
+                foot_net_forces_w = contact_sensor.data.net_forces_w[:, contact_foot_ids, :]
+                foot_pos_w = robot.data.body_pos_w[:, foot_body_ids, :]
+                body_com_pos_w = robot.data.body_com_pos_w
+                root_quat_w = robot.data.root_quat_w
+                foot_vertical_load = vertical_foot_loads(foot_net_forces_w)
+                foot_load_fraction, load_fraction_valid = load_fractions(foot_vertical_load)
+                whole_body_com_w = whole_body_com(body_com_pos_w, body_masses, validate_masses=False)
+                support_center_xy_w, support_center_valid = load_weighted_support_center_xy(
+                    foot_pos_w,
+                    foot_vertical_load,
+                )
+                support_offset_body_xy = com_to_support_center_body_xy(
+                    whole_body_com_w,
+                    support_center_xy_w,
+                    root_quat_w,
+                )
+                support_valid = load_fraction_valid & support_center_valid
+                front_stance_width, rear_stance_width, foot_centerline_crossing = foot_stance_widths_body_yaw(
+                    foot_pos_w,
+                    robot.data.root_pos_w,
+                    root_quat_w,
+                )
+                finite_step_data = (
+                    torch.isfinite(obs["policy"]).all()
+                    & torch.isfinite(actions).all()
+                    & torch.isfinite(robot.data.root_state_w).all()
+                    & torch.isfinite(robot.data.joint_pos).all()
+                    & torch.isfinite(robot.data.joint_vel).all()
+                    & torch.isfinite(torque).all()
+                    & torch.isfinite(foot_net_forces_w).all()
+                    & torch.isfinite(foot_pos_w).all()
+                    & torch.isfinite(body_com_pos_w).all()
+                    & torch.isfinite(root_quat_w).all()
+                    & torch.isfinite(foot_vertical_load).all()
+                    & torch.isfinite(foot_load_fraction).all()
+                    & torch.isfinite(whole_body_com_w).all()
+                    & torch.isfinite(support_center_xy_w).all()
+                    & torch.isfinite(support_offset_body_xy).all()
+                )
+                if not bool(finite_step_data.item()):
+                    raise RuntimeError(f"non-finite evaluation data at step {step}")
                 command[:] = fixed_command
                 policy_nn.reset(done_flat)
                 velocity_samples.append(robot.data.root_lin_vel_b[:, :3].detach().clone())
                 action_samples.append(actions.detach().clone())
                 reward_samples.append(rewards.detach().clone())
                 torque_samples.append(torque.detach().clone())
+                foot_vertical_load_samples.append(foot_vertical_load.detach().clone())
+                foot_load_fraction_samples.append(foot_load_fraction.detach().clone())
+                whole_body_com_height_samples.append(whole_body_com_w[:, 2].detach().clone())
+                support_offset_body_xy_samples.append(support_offset_body_xy.detach().clone())
+                valid_support_samples.append(support_valid.detach().clone())
+                metric_sample_valid_samples.append(metric_sample_valid.detach().clone())
+                front_stance_width_samples.append(front_stance_width.detach().clone())
+                rear_stance_width_samples.append(rear_stance_width.detach().clone())
+                foot_centerline_crossing_samples.append(foot_centerline_crossing.detach().clone())
                 if args.diagnose_foot_clearance:
                     (
                         foot_clearance_penalty,
@@ -359,12 +454,28 @@ def main() -> int:
                     first_done_joint_limit_max[first_done_env_ids] = pre_step_joint_limit_max[first_done_env_ids]
                 done_count += done_flat.to(dtype=torch.int64)
 
+        print("[INFO] Evaluation rollout complete", flush=True)
         velocities = torch.stack(velocity_samples)
         commands = torch.stack(command_samples)
         actions = torch.stack(action_samples)
         rewards = torch.stack(reward_samples)
         torques = torch.stack(torque_samples)
+        world_velocities = torch.stack(world_velocity_samples)
+        root_yaws = torch.stack(root_yaw_samples)
         displacement = robot.data.root_pos_w[:, :2] - start_pos
+        integrated_displacement = world_velocities.sum(dim=0) * base_env.step_dt
+        initial_yaw = root_yaws[0]
+        initial_yaw_cos = torch.cos(initial_yaw)
+        initial_yaw_sin = torch.sin(initial_yaw)
+        body_integrated_displacement = torch.stack(
+            (
+                initial_yaw_cos * integrated_displacement[:, 0]
+                + initial_yaw_sin * integrated_displacement[:, 1],
+                -initial_yaw_sin * integrated_displacement[:, 0]
+                + initial_yaw_cos * integrated_displacement[:, 1],
+            ),
+            dim=-1,
+        )
         episode_seconds = args.steps * base_env.step_dt
 
         def mean_std(values: torch.Tensor) -> tuple[float, float]:
@@ -377,12 +488,133 @@ def main() -> int:
         reward_mean, reward_std = mean_std(rewards)
         action_abs_mean, action_abs_std = mean_std(torch.abs(actions))
         torque_abs_mean, torque_abs_std = mean_std(torch.abs(torques))
+        foot_vertical_load_values = torch.stack(foot_vertical_load_samples)
+        foot_load_fraction_values = torch.stack(foot_load_fraction_samples)
+        whole_body_com_height_values = torch.stack(whole_body_com_height_samples)
+        support_offset_body_xy_values = torch.stack(support_offset_body_xy_samples)
+        valid_support_values = torch.stack(valid_support_samples)
+        metric_sample_valid_values = torch.stack(metric_sample_valid_samples)
+        front_stance_width_values = torch.stack(front_stance_width_samples)
+        rear_stance_width_values = torch.stack(rear_stance_width_samples)
+        foot_centerline_crossing_values = torch.stack(foot_centerline_crossing_samples)
+        foot_vertical_load_mean, has_valid_metric_samples = masked_tensor_mean(
+            foot_vertical_load_values,
+            metric_sample_valid_values,
+        )
+        valid_support_metric_values = valid_support_values & metric_sample_valid_values
+        foot_load_fraction_mean, has_valid_load_fraction = valid_load_fraction_mean(
+            foot_load_fraction_values,
+            valid_support_metric_values,
+        )
+        whole_body_com_height_mean, _ = masked_tensor_mean(
+            whole_body_com_height_values,
+            metric_sample_valid_values,
+        )
+        valid_support_fraction, _ = masked_tensor_mean(
+            valid_support_values.to(torch.float32),
+            metric_sample_valid_values,
+        )
+        valid_support_offsets = support_offset_body_xy_values[valid_support_metric_values]
+        valid_front_widths = front_stance_width_values[metric_sample_valid_values]
+        valid_rear_widths = rear_stance_width_values[metric_sample_valid_values]
+        valid_crossings = foot_centerline_crossing_values[metric_sample_valid_values]
+        has_valid_metric_samples_value = bool(has_valid_metric_samples.item())
+        has_valid_support_samples_value = bool(has_valid_load_fraction.item())
+        support_offset_mean = None
+        support_offset_std = None
+        support_offset_abs_p95 = None
+        if valid_support_offsets.numel() > 0:
+            support_offset_mean = valid_support_offsets.mean(dim=0)
+            support_offset_std = valid_support_offsets.std(dim=0, unbiased=False)
+            support_offset_abs_p95 = torch.quantile(valid_support_offsets.abs(), 0.95, dim=0)
+        if not has_valid_metric_samples_value:
+            support_metric_status = "no_valid_metric_samples"
+        elif not has_valid_support_samples_value:
+            support_metric_status = "no_valid_support_samples"
+        else:
+            support_metric_status = "ok"
+        support_diagnostics = {
+            "feet_order": FEET_ORDER,
+            "support_metric_status": support_metric_status,
+            "foot_vertical_load_mean_n": (
+                {
+                    foot: round(float(value.item()), 6)
+                    for foot, value in zip(FEET_ORDER, foot_vertical_load_mean, strict=True)
+                }
+                if has_valid_metric_samples_value
+                else None
+            ),
+            "front_load_fraction_mean": (
+                round(float(foot_load_fraction_mean[0].item()), 6) if has_valid_support_samples_value else None
+            ),
+            "rear_load_fraction_mean": (
+                round(float(foot_load_fraction_mean[1].item()), 6) if has_valid_support_samples_value else None
+            ),
+            "left_load_fraction_mean": (
+                round(float(foot_load_fraction_mean[2].item()), 6) if has_valid_support_samples_value else None
+            ),
+            "right_load_fraction_mean": (
+                round(float(foot_load_fraction_mean[3].item()), 6) if has_valid_support_samples_value else None
+            ),
+            "whole_body_com_height_mean_m": (
+                round(float(whole_body_com_height_mean.item()), 6) if has_valid_metric_samples_value else None
+            ),
+            "com_to_support_center_body_xy_mean_m": (
+                None if support_offset_mean is None else [round(float(value.item()), 6) for value in support_offset_mean]
+            ),
+            "com_to_support_center_body_xy_std_m": (
+                None if support_offset_std is None else [round(float(value.item()), 6) for value in support_offset_std]
+            ),
+            "com_to_support_center_body_xy_abs_p95_m": (
+                None
+                if support_offset_abs_p95 is None
+                else [round(float(value.item()), 6) for value in support_offset_abs_p95]
+            ),
+            "valid_support_fraction": (
+                round(float(valid_support_fraction.item()), 6) if has_valid_metric_samples_value else None
+            ),
+            "front_stance_width_mean_m": (
+                round(float(valid_front_widths.mean().item()), 6) if valid_front_widths.numel() else None
+            ),
+            "front_stance_width_p05_m": (
+                round(float(torch.quantile(valid_front_widths, 0.05).item()), 6)
+                if valid_front_widths.numel()
+                else None
+            ),
+            "rear_stance_width_mean_m": (
+                round(float(valid_rear_widths.mean().item()), 6) if valid_rear_widths.numel() else None
+            ),
+            "rear_stance_width_p05_m": (
+                round(float(torch.quantile(valid_rear_widths, 0.05).item()), 6)
+                if valid_rear_widths.numel()
+                else None
+            ),
+            "foot_centerline_crossing_fraction": (
+                round(float(valid_crossings.to(torch.float32).mean().item()), 6)
+                if valid_crossings.numel()
+                else None
+            ),
+        }
         cenet_abs_mean = None
         cenet_abs_max = None
+        cenet_velocity_diagnostics = {}
         if cenet_samples:
             cenet_values = torch.stack(cenet_samples)
             cenet_abs_mean = round(float(torch.abs(cenet_values).mean().item()), 6)
             cenet_abs_max = round(float(torch.abs(cenet_values).max().item()), 6)
+        if cenet_velocity_samples:
+            cenet_velocity_values = torch.stack(cenet_velocity_samples)
+            cenet_velocity_targets = torch.stack(cenet_velocity_target_samples)
+            cenet_velocity_error = cenet_velocity_values - cenet_velocity_targets
+            mse_xyz = torch.mean(torch.square(cenet_velocity_error), dim=(0, 1))
+            mae_xyz = torch.mean(torch.abs(cenet_velocity_error), dim=(0, 1))
+            bias_xyz = torch.mean(cenet_velocity_error, dim=(0, 1))
+            cenet_velocity_diagnostics = {
+                "cenet_velocity_mse_xyz": [round(float(value), 8) for value in mse_xyz],
+                "cenet_velocity_mae_xyz": [round(float(value), 8) for value in mae_xyz],
+                "cenet_velocity_bias_xyz": [round(float(value), 8) for value in bias_xyz],
+                "cenet_velocity_mse_mean": round(float(mse_xyz.mean().item()), 8),
+            }
         foot_diagnostics = {}
         base_height_diagnostics = {}
         joint_limit_diagnostics = {}
@@ -448,6 +680,14 @@ def main() -> int:
             }
         dx_mean, dx_std = mean_std(displacement[:, 0])
         dy_mean, dy_std = mean_std(displacement[:, 1])
+        integrated_dx_mean, integrated_dx_std = mean_std(integrated_displacement[:, 0])
+        integrated_dy_mean, integrated_dy_std = mean_std(integrated_displacement[:, 1])
+        integrated_forward_body_mean, integrated_forward_body_std = mean_std(body_integrated_displacement[:, 0])
+        integrated_lateral_body_mean, integrated_lateral_body_std = mean_std(body_integrated_displacement[:, 1])
+        world_vx_mean, world_vx_std = mean_std(world_velocities[:, :, 0])
+        world_vy_mean, world_vy_std = mean_std(world_velocities[:, :, 1])
+        yaw_start_mean, _ = mean_std(root_yaws[0])
+        yaw_end_mean, _ = mean_std(root_yaws[-1])
         done_rate = float(done_count.sum().item()) / float(args.steps * base_env.num_envs)
         envs_with_done = int((done_count > 0).sum().item())
         done_by_level = {}
@@ -491,6 +731,21 @@ def main() -> int:
                 "final_dx_std": round(dx_std, 4),
                 "final_dy_mean": round(dy_mean, 4),
                 "final_dy_std": round(dy_std, 4),
+                "integrated_dx_mean": round(integrated_dx_mean, 4),
+                "integrated_dx_std": round(integrated_dx_std, 4),
+                "integrated_dy_mean": round(integrated_dy_mean, 4),
+                "integrated_dy_std": round(integrated_dy_std, 4),
+                "integrated_forward_body_mean": round(integrated_forward_body_mean, 4),
+                "integrated_forward_body_std": round(integrated_forward_body_std, 4),
+                "integrated_lateral_body_mean": round(integrated_lateral_body_mean, 4),
+                "integrated_lateral_body_std": round(integrated_lateral_body_std, 4),
+                "world_vx_mean": round(world_vx_mean, 4),
+                "world_vx_std": round(world_vx_std, 4),
+                "world_vy_mean": round(world_vy_mean, 4),
+                "world_vy_std": round(world_vy_std, 4),
+                "root_yaw_start_mean_rad": round(yaw_start_mean, 4),
+                "root_yaw_end_mean_rad": round(yaw_end_mean, 4),
+                "root_yaw_delta_mean_rad": round(yaw_end_mean - yaw_start_mean, 4),
                 "reward_mean": round(reward_mean, 4),
                 "reward_std": round(reward_std, 4),
                 "action_abs_mean": round(action_abs_mean, 4),
@@ -498,8 +753,10 @@ def main() -> int:
                 "torque_abs_mean": round(torque_abs_mean, 4),
                 "torque_abs_std": round(torque_abs_std, 4),
                 "torque_abs_max": round(float(torch.abs(torques).max().item()), 4),
+                **support_diagnostics,
                 "cenet_abs_mean": cenet_abs_mean,
                 "cenet_abs_max": cenet_abs_max,
+                **cenet_velocity_diagnostics,
                 "done_rate_per_step_env": round(done_rate, 6),
                 "envs_with_done": envs_with_done,
                 "done_by_terrain_level": done_by_level,

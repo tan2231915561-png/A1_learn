@@ -1,12 +1,13 @@
 """DreamWaQ 网络。
 
-数据主路径：225D 历史本体观测 -> CENet(速度 3D + 环境上下文 16D)
+数据主路径：270D 六帧历史本体观测 -> CENet(过去五帧 225D，速度 3D + 环境上下文 16D)
 -> Actor(当前观测 45D + 3D + 16D) -> 12 个关节动作。
-Critic 额外读取地形高度和真实机体速度，共 235D，仅在训练时使用。
+Critic 额外读取地形高度和真实机体速度，维度由 critic 观测组决定，仅在训练时使用。
 """
 
 from __future__ import annotations
 
+import math
 from typing import Any, NamedTuple, NoReturn
 
 import torch
@@ -130,6 +131,7 @@ class ContextAidedEstimator(nn.Module):
             force_sample=force_sample and self.sample_velocity,
         )
         latent_mu, latent_logvar = latent_stats.chunk(2, dim=-1)
+        latent_logvar = latent_logvar.clamp(min=-5.0, max=5.0)
         context = self.reparameterize(latent_mu, latent_logvar, force_sample=force_sample)
         decoder_input = torch.cat((context, velocity), dim=-1)
         reconstructed_next_obs = self.decoder(decoder_input)
@@ -151,6 +153,7 @@ class ContextAidedEstimator(nn.Module):
         encoded = self.encoder(flat_history)
         velocity, velocity_logvar, latent_stats = self._split_encoded(encoded)
         latent_mu, latent_logvar = latent_stats.chunk(2, dim=-1)
+        latent_logvar = latent_logvar.clamp(min=-5.0, max=5.0)
         decoder_input = torch.cat((latent_mu, velocity), dim=-1)
         reconstructed_next_obs = self.decoder(decoder_input)
         return CENetOutput(
@@ -192,7 +195,11 @@ class ContextAidedEstimator(nn.Module):
                 reconstruction = reconstruction_error.masked_select(mask.expand_as(reconstruction_error)).mean()
             else:
                 reconstruction = reconstruction_error.sum() * 0.0
-        kl = -0.5 * torch.mean(1.0 + output.latent_logvar - output.latent_mu.pow(2) - output.latent_logvar.exp())
+        kl_per_sample = -0.5 * torch.sum(
+            1.0 + output.latent_logvar - output.latent_mu.pow(2) - output.latent_logvar.exp(),
+            dim=-1,
+        )
+        kl = torch.mean(kl_per_sample)
         total = estimation + reconstruction + float(beta) * kl
         return {
             "total": total,
@@ -220,7 +227,7 @@ class ContextAidedEstimator(nn.Module):
     def _split_encoded(self, encoded: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if self.sample_velocity:
             velocity_mu = encoded[:, : self.velocity_dim]
-            velocity_logvar = encoded[:, self.velocity_dim : 2 * self.velocity_dim]
+            velocity_logvar = encoded[:, self.velocity_dim : 2 * self.velocity_dim].clamp(min=-5.0, max=5.0)
             latent_stats = encoded[:, 2 * self.velocity_dim :]
             return velocity_mu, velocity_logvar, latent_stats
         velocity = encoded[:, : self.velocity_dim]
@@ -288,14 +295,17 @@ class DreamWaQInferenceActor(nn.Module):
         actor_core: DreamWaQPolicyCore,
         obs_dim: int,
         actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
+        history_includes_current: bool = False,
     ) -> None:
         super().__init__()
         self.cenet = cenet
         self.actor_core = actor_core
         self.obs_dim = int(obs_dim)
         self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
+        self.history_includes_current = bool(history_includes_current)
+        self.source_history_length = self.cenet.history_length + int(self.history_includes_current)
         self.history_normalizer: nn.Module = nn.Identity()
-        self.in_features = self.cenet.obs_dim * self.cenet.history_length
+        self.in_features = self.cenet.obs_dim * self.source_history_length
         if self.actor_obs_term_dims is None:
             self.register_buffer("_term_dims_tensor", torch.empty(0, dtype=torch.long), persistent=False)
         else:
@@ -310,8 +320,12 @@ class DreamWaQInferenceActor(nn.Module):
         history_shape = history.shape
         history = self.history_normalizer(history.reshape(-1, self.obs_dim)).reshape(history_shape)
         current_obs = history[:, -self.obs_dim :]
-        velocity, context = self.cenet.infer(history, current_obs)
-        return torch.clamp(torch.nan_to_num(self.actor_core(current_obs, velocity, context)), min=-20.0, max=20.0)
+        cenet_history = history[:, : -self.obs_dim] if self.history_includes_current else history
+        velocity, context = self.cenet.infer(cenet_history, current_obs)
+        actions = self.actor_core(current_obs, velocity, context)
+        if not bool(torch.isfinite(actions).all()):
+            raise RuntimeError("DreamWaQ inference action contains non-finite values")
+        return torch.clamp(actions, min=-20.0, max=20.0)
 
     def _reorder_history_for_export(self, history: torch.Tensor) -> torch.Tensor:
         if self._term_dims_tensor.numel() == 0 or history.dim() != 2:
@@ -320,11 +334,13 @@ class DreamWaQInferenceActor(nn.Module):
         start = 0
         for term_index in range(int(self._term_dims_tensor.numel())):
             term_dim = int(self._term_dims_tensor[term_index].item())
-            width = term_dim * self.cenet.history_length
-            term_history = history[:, start : start + width].reshape(history.shape[0], self.cenet.history_length, term_dim)
+            width = term_dim * self.source_history_length
+            term_history = history[:, start : start + width].reshape(
+                history.shape[0], self.source_history_length, term_dim
+            )
             chunks.append(term_history)
             start += width
-        return torch.cat(chunks, dim=-1).reshape(history.shape[0], self.cenet.history_length * self.obs_dim)
+        return torch.cat(chunks, dim=-1).reshape(history.shape[0], self.source_history_length * self.obs_dim)
 
     @torch.jit.unused
     def __getitem__(self, index: int) -> "DreamWaQInferenceActor":
@@ -372,18 +388,23 @@ class DreamWaQActorCritic(nn.Module):
         cenet_decoder_hidden_dims: tuple[int, ...] | list[int] = (64, 128),
         activation: str = "elu",
         init_noise_std: float = 1.0,
+        min_action_std: float = 0.10,
+        max_action_std: float = 2.0,
         noise_std_type: str = "scalar",
         state_dependent_std: bool = False,
         history_length: int = 5,
+        history_includes_current: bool = False,
         current_obs_dim: int | None = None,
         velocity_dim: int = 3,
         context_dim: int = 16,
         history_obs_group: str = "policy",
         current_obs_group: str | None = None,
+        velocity_target_group: str | None = None,
         critic_velocity_slice: tuple[int, int] | None = None,
         actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
         actor_cenet_mode: str = "deterministic",
         cenet_sample_velocity: bool = False,
+        detach_cenet_for_actor: bool = False,
         **kwargs: dict[str, Any],
     ) -> None:
         if kwargs:
@@ -397,10 +418,13 @@ class DreamWaQActorCritic(nn.Module):
 
         self.obs_groups = obs_groups
         self.history_length = int(history_length)
+        self.history_includes_current = bool(history_includes_current)
+        self.source_history_length = self.history_length + int(self.history_includes_current)
         self.velocity_dim = int(velocity_dim)
         self.context_dim = int(context_dim)
         self.history_obs_group = history_obs_group
         self.current_obs_group = current_obs_group
+        self.velocity_target_group = velocity_target_group
         self.critic_velocity_slice = critic_velocity_slice
         self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
         self.actor_cenet_mode = str(actor_cenet_mode)
@@ -409,8 +433,16 @@ class DreamWaQActorCritic(nn.Module):
                 f"actor_cenet_mode must be 'deterministic' or 'sample', got {self.actor_cenet_mode!r}"
             )
         self.cenet_sample_velocity = bool(cenet_sample_velocity)
+        self.detach_cenet_for_actor = bool(detach_cenet_for_actor)
         self.noise_std_type = noise_std_type
         self.state_dependent_std = False
+        self.min_action_std = float(min_action_std)
+        self.max_action_std = float(max_action_std)
+        if not 0.0 < self.min_action_std <= self.max_action_std:
+            raise ValueError(
+                "action std bounds must satisfy 0 < min_action_std <= max_action_std, got "
+                f"{self.min_action_std} and {self.max_action_std}"
+            )
 
         if history_obs_group not in obs:
             raise ValueError(f"history obs group '{history_obs_group}' not in observations: {list(obs.keys())}")
@@ -418,16 +450,19 @@ class DreamWaQActorCritic(nn.Module):
         history_dim = obs[history_obs_group].shape[-1]
         if current_obs_group is not None and current_obs_group not in obs:
             raise ValueError(f"current obs group '{current_obs_group}' not in observations: {list(obs.keys())}")
+        if velocity_target_group is not None and velocity_target_group not in obs:
+            raise ValueError(f"velocity target group '{velocity_target_group}' not in observations: {list(obs.keys())}")
         if current_obs_dim is None:
             if current_obs_group is not None:
                 current_obs_dim = obs[current_obs_group].shape[-1]
-            elif history_dim % self.history_length != 0:
+            elif history_dim % self.source_history_length != 0:
                 raise ValueError(
-                    f"history dim {history_dim} is not divisible by history_length {self.history_length}; "
+                    f"history dim {history_dim} is not divisible by source history length "
+                    f"{self.source_history_length}; "
                     "pass current_obs_dim explicitly"
                 )
             else:
-                current_obs_dim = history_dim // self.history_length
+                current_obs_dim = history_dim // self.source_history_length
         self.current_obs_dim = int(current_obs_dim)
         if self.actor_obs_term_dims is not None:
             if sum(self.actor_obs_term_dims) != self.current_obs_dim:
@@ -435,7 +470,7 @@ class DreamWaQActorCritic(nn.Module):
                     "actor_obs_term_dims must sum to current_obs_dim "
                     f"{self.current_obs_dim}, got {self.actor_obs_term_dims}"
                 )
-            expected_history_dim = self.current_obs_dim * self.history_length
+            expected_history_dim = self.current_obs_dim * self.source_history_length
             if history_dim != expected_history_dim:
                 raise ValueError(f"history dim must be {expected_history_dim}, got {history_dim}")
 
@@ -467,6 +502,7 @@ class DreamWaQActorCritic(nn.Module):
             self._actor_core,
             self.current_obs_dim,
             actor_obs_term_dims=self.actor_obs_term_dims,
+            history_includes_current=self.history_includes_current,
         )
         self.critic = DreamWaQValueCore(num_critic_obs, hidden_dims=critic_hidden_dims, activation=activation)
 
@@ -507,6 +543,7 @@ class DreamWaQActorCritic(nn.Module):
         Normal.set_default_validate_args(False)
         self._last_cenet_output: CENetOutput | None = None
         self._last_actor_input: dict[str, torch.Tensor] | None = None
+        self.project_action_std_()
 
     def reset(self, dones: torch.Tensor | None = None) -> None:
         pass
@@ -553,13 +590,11 @@ class DreamWaQActorCritic(nn.Module):
     ) -> torch.Tensor:
         del kwargs
         # Isaac Lab 按 observation term 存历史；CENet 需要按时间帧排列。
-        history = self.reorder_history(self.get_actor_history(obs))
-        history = self.normalize_actor_history(history)
-        current_obs = self.get_current_actor_obs(obs, history)
-        if self.actor_cenet_mode == "sample":
-            cenet_output = self.cenet(history, current_obs, force_sample=True)
-        else:
+        history, current_obs = self.split_actor_history(obs)
+        if deterministic_cenet or self.actor_cenet_mode == "deterministic":
             cenet_output = self.cenet.deterministic(history, current_obs)
+        else:
+            cenet_output = self.cenet(history, current_obs, force_sample=True)
         velocity = cenet_output.velocity
         if privileged_velocity is not None:
             # AdaBoot 逐环境选择估计速度或 critic 真值速度，使早期训练不过度依赖尚未收敛的 CENet。
@@ -568,10 +603,12 @@ class DreamWaQActorCritic(nn.Module):
             elif use_estimator_mask.dim() == 1:
                 use_estimator_mask = use_estimator_mask.unsqueeze(-1)
             velocity = torch.where(use_estimator_mask.to(torch.bool), velocity, privileged_velocity)
+        actor_velocity = velocity.detach() if self.detach_cenet_for_actor else velocity
+        actor_context = cenet_output.context.detach() if self.detach_cenet_for_actor else cenet_output.context
         self._last_cenet_output = cenet_output
-        self._last_actor_input = {"current_obs": current_obs, "velocity": velocity, "context": cenet_output.context}
-        mean = self._actor_core(current_obs, velocity, cenet_output.context)
-        return torch.clamp(torch.nan_to_num(mean), min=-20.0, max=20.0)
+        self._last_actor_input = {"current_obs": current_obs, "velocity": actor_velocity, "context": actor_context}
+        mean = self._actor_core(current_obs, actor_velocity, actor_context)
+        return self._bounded_action_mean(mean)
 
     def cenet_loss(
         self,
@@ -583,20 +620,26 @@ class DreamWaQActorCritic(nn.Module):
     ) -> dict[str, torch.Tensor]:
         """计算速度估计、下一观测重建和 VAE KL 三项辅助损失。"""
 
-        history = self.reorder_history(self.get_actor_history(obs))
-        history = self.normalize_actor_history(history)
-        current_obs = self.get_current_actor_obs(obs, history)
+        history, current_obs = self.split_actor_history(obs)
         output = self.cenet(history, current_obs)
         if next_obs is None:
-            target_next = self.get_next_obs_target_from_history(history)
+            target_next = current_obs
         else:
-            next_history = self.reorder_history(self.get_actor_history(next_obs))
-            next_history = self.normalize_actor_history(next_history)
-            target_next = self.get_current_actor_obs(next_obs, next_history)
+            _, target_next = self.split_actor_history(next_obs)
         return self.cenet.loss(output, target_velocity, target_next, beta=beta, reconstruction_mask=reconstruction_mask)
 
     def get_actor_history(self, obs: TensorDict) -> torch.Tensor:
         return obs[self.history_obs_group]
+
+    def split_actor_history(self, obs: TensorDict) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return past-only CENet history and the current actor observation."""
+
+        ordered = self.reorder_history(self.get_actor_history(obs))
+        ordered = self.normalize_actor_history(ordered)
+        current_obs = self.get_current_actor_obs(obs, ordered)
+        if self.history_includes_current:
+            return ordered[:, : -self.current_obs_dim], current_obs
+        return ordered, current_obs
 
     def get_current_actor_obs(self, obs: TensorDict, history: torch.Tensor | None = None) -> torch.Tensor:
         if self.current_obs_group is not None:
@@ -607,7 +650,12 @@ class DreamWaQActorCritic(nn.Module):
 
     def reorder_history(self, history: torch.Tensor) -> torch.Tensor:
         """Convert IsaacLab term-major flattened history into frame-major history."""
-        return reorder_term_major_history(history, self.history_length, self.current_obs_dim, self.actor_obs_term_dims)
+        return reorder_term_major_history(
+            history,
+            self.source_history_length,
+            self.current_obs_dim,
+            self.actor_obs_term_dims,
+        )
 
     def normalize_actor_history(self, history: torch.Tensor) -> torch.Tensor:
         """Apply one shared per-feature normalizer to every frame in the history window."""
@@ -626,7 +674,19 @@ class DreamWaQActorCritic(nn.Module):
         target = self.get_raw_critic_velocity_target(obs)
         return self.velocity_target_normalizer(target)
 
+    def get_raw_cenet_velocity(self, velocity: torch.Tensor) -> torch.Tensor:
+        inverse = getattr(self.velocity_target_normalizer, "inverse", None)
+        return inverse(velocity) if callable(inverse) else velocity
+
     def get_raw_critic_velocity_target(self, obs: TensorDict) -> torch.Tensor:
+        if self.velocity_target_group is not None:
+            target = obs[self.velocity_target_group]
+            if target.shape[-1] != self.velocity_dim:
+                raise ValueError(
+                    f"velocity target group '{self.velocity_target_group}' produced dim "
+                    f"{target.shape[-1]}, expected {self.velocity_dim}"
+                )
+            return target
         critic_obs = self.get_critic_obs(obs)
         if self.critic_velocity_slice is None:
             start = self.current_obs_dim
@@ -654,16 +714,37 @@ class DreamWaQActorCritic(nn.Module):
 
     def _update_distribution(self, mean: torch.Tensor) -> None:
         # 这里的限幅是数值保险，不是动作关节限位；动作缩放与关节限位由环境 action term 处理。
-        mean = torch.clamp(torch.nan_to_num(mean), min=-20.0, max=20.0)
+        mean = self._bounded_action_mean(mean)
+        self.project_action_std_()
         if self.noise_std_type == "scalar":
-            raw_std = torch.nan_to_num(self.std, nan=1.0e-4, posinf=2.0, neginf=-2.0)
-            std = torch.clamp(torch.abs(raw_std), min=1.0e-4, max=2.0).expand_as(mean)
+            std = self.std.expand_as(mean)
         elif self.noise_std_type == "log":
-            log_std = torch.nan_to_num(self.log_std, nan=-9.21, posinf=0.69, neginf=-9.21)
-            std = torch.exp(torch.clamp(log_std, min=-9.21, max=0.69)).expand_as(mean)
+            std = torch.exp(self.log_std).expand_as(mean)
         else:
             raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
         self.distribution = Normal(mean, std)
+
+    @staticmethod
+    def _bounded_action_mean(mean: torch.Tensor) -> torch.Tensor:
+        if not bool(torch.isfinite(mean).all()):
+            raise FloatingPointError("DreamWaQ action mean contains non-finite values")
+        return torch.clamp(mean, min=-20.0, max=20.0)
+
+    @torch.no_grad()
+    def project_action_std_(self) -> None:
+        if self.noise_std_type == "scalar":
+            if not bool(torch.isfinite(self.std).all()):
+                raise FloatingPointError("DreamWaQ action std contains non-finite values")
+            self.std.clamp_(min=self.min_action_std, max=self.max_action_std)
+        elif self.noise_std_type == "log":
+            if not bool(torch.isfinite(self.log_std).all()):
+                raise FloatingPointError("DreamWaQ action log_std contains non-finite values")
+            self.log_std.clamp_(
+                min=math.log(self.min_action_std),
+                max=math.log(self.max_action_std),
+            )
+        else:
+            raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
 
     def load_state_dict(self, state_dict: dict, strict: bool = True) -> bool:
         super().load_state_dict(state_dict, strict=strict)

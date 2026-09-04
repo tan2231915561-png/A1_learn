@@ -5,21 +5,16 @@ import argparse
 import os
 import sys
 import time
+import traceback
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ISAACLAB = Path(os.environ.get("ISAACLAB_PATH", "/home/cb/IsaacLab"))
 RSL_RL_SCRIPT_DIR = ISAACLAB / "scripts/reinforcement_learning/rsl_rl"
 
-DEFAULT_TASK = (
-    "Gogo-A1-DreamWaQ-FromScratchPaperLikeFullStateStage0A1PD20DofLimitHfStairs"
-    "PublicCENetNoAdaBoot-Play-v0"
-)
+DEFAULT_TASK = "Gogo-A1-PACE-DreamWaQ-Reference-Play-v0"
 OPEN_TASK = "Gogo-A1-DreamWaQ-FromScratchPaperLikeFullStateA1PD20DofLimitHfStairs-Play-v0"
-DEFAULT_EXPERIMENT = (
-    "gogo_a1_dreamwaq_from_scratch_paperlike_fullstate_stage0_a1pd20_doflimit_hfstairs_"
-    "publiccenet_noadaboot_v0"
-)
+DEFAULT_EXPERIMENT = "gogo_a1_pace_dreamwaq_reference_v0"
 OPEN_EXPERIMENT = "dreamwaq_a1_paperlike"
 
 if str(REPO_ROOT) not in sys.path:
@@ -30,6 +25,7 @@ if str(RSL_RL_SCRIPT_DIR) not in sys.path:
 from isaaclab.app import AppLauncher
 
 import cli_args  # isort: skip
+from gogo_learn.dreamwaq.windows_keyboard import WindowsForegroundKeyPoller  # isort: skip
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -86,6 +82,19 @@ from isaaclab_tasks.utils import parse_env_cfg  # noqa: E402
 import isaaclab_ext.a1_locomotion  # noqa: E402,F401
 
 
+class GuiRslRlVecEnvWrapper(RslRlVecEnvWrapper):
+    """RSL-RL adapter without the redundant constructor reset that can stall GUI rendering."""
+
+    def __init__(self, env, clip_actions: float | None = None):
+        self.env = env
+        self.clip_actions = clip_actions
+        self.num_envs = self.unwrapped.num_envs
+        self.device = self.unwrapped.device
+        self.max_episode_length = self.unwrapped.max_episode_length
+        self.num_actions = self.unwrapped.action_manager.total_action_dim
+        self._modify_action_space()
+
+
 class IncrementalVelocityKeyboard:
     def __init__(self, device: torch.device | str):
         self.command = torch.tensor(
@@ -97,14 +106,19 @@ class IncrementalVelocityKeyboard:
         self.quit_requested = False
         self.toggle_camera_requested = False
         self._sub_keyboard = None
-        try:
-            self._input = carb.input.acquire_input_interface()
-            self._keyboard = omni.appwindow.get_default_app_window().get_keyboard()
-            self._sub_keyboard = self._input.subscribe_to_keyboard_events(self._keyboard, self._on_keyboard_event)
-        except Exception as exc:
-            self._input = None
-            self._keyboard = None
-            print(f"[WARN] Keyboard control unavailable: {exc}", flush=True)
+        self._input = None
+        self._keyboard = None
+        self._windows_poller = None
+        if os.name == "nt":
+            self._windows_poller = WindowsForegroundKeyPoller()
+            print("[INFO] DreamWaQ keyboard backend: Windows foreground polling", flush=True)
+        else:
+            try:
+                self._input = carb.input.acquire_input_interface()
+                self._keyboard = omni.appwindow.get_default_app_window().get_keyboard()
+                self._sub_keyboard = self._input.subscribe_to_keyboard_events(self._keyboard, self._on_keyboard_event)
+            except Exception as exc:
+                print(f"[WARN] Keyboard control unavailable: {exc}", flush=True)
         self._print_controls()
 
     def __del__(self):
@@ -134,7 +148,16 @@ class IncrementalVelocityKeyboard:
     def _on_keyboard_event(self, event) -> bool:
         if event.type != carb.input.KeyboardEventType.KEY_PRESS:
             return True
-        key = event.input.name
+        self._apply_key(event.input.name)
+        return True
+
+    def poll(self) -> None:
+        if self._windows_poller is None:
+            return
+        for key in self._windows_poller.poll():
+            self._apply_key(key)
+
+    def _apply_key(self, key: str) -> None:
         if key in {"W", "UP"}:
             self.command[0] += args_cli.x_step
         elif key in {"S", "DOWN"}:
@@ -156,7 +179,6 @@ class IncrementalVelocityKeyboard:
         elif key == "ESCAPE":
             self.quit_requested = True
         self._clamp()
-        return True
 
 
 class FollowCamera:
@@ -252,9 +274,36 @@ def configure_env_cfg(env_cfg) -> None:
     env_cfg.scene.env_spacing = 2.5
     env_cfg.episode_length_s = 1_000_000.0
     env_cfg.seed = args_cli.seed
+    env_cfg.wait_for_textures = False
+    env_cfg.num_rerenders_on_reset = 0
+    env_cfg.terminations.base_contact = None
+    if getattr(env_cfg.events, "reset_base", None) is not None:
+        env_cfg.events.reset_base.params["pose_range"] = {
+            "x": (0.0, 0.0),
+            "y": (0.0, 0.0),
+            "yaw": (0.0, 0.0),
+        }
+        env_cfg.events.reset_base.params["velocity_range"] = {
+            "x": (0.0, 0.0),
+            "y": (0.0, 0.0),
+            "z": (0.0, 0.0),
+            "roll": (0.0, 0.0),
+            "pitch": (0.0, 0.0),
+            "yaw": (0.0, 0.0),
+        }
+    if getattr(env_cfg.events, "reset_robot_joints", None) is not None:
+        env_cfg.events.reset_robot_joints.params["position_range"] = (1.0, 1.0)
+        env_cfg.events.reset_robot_joints.params["velocity_range"] = (0.0, 0.0)
+
+    # GUI inference does not consume rewards. Removing them avoids training-only
+    # height/contact reward work in the render loop while preserving observations.
+    for reward_name in list(vars(env_cfg.rewards)):
+        if not reward_name.startswith("_"):
+            setattr(env_cfg.rewards, reward_name, None)
 
     if hasattr(env_cfg, "commands") and hasattr(env_cfg.commands, "base_velocity"):
         base_velocity = env_cfg.commands.base_velocity
+        base_velocity.debug_vis = False
         base_velocity.heading_command = False
         base_velocity.rel_heading_envs = 0.0
         base_velocity.rel_standing_envs = 0.0
@@ -305,6 +354,17 @@ def reset_env(env) -> torch.Tensor | dict:
     return reset_out
 
 
+def reset_gui_env_without_render(env) -> torch.Tensor | dict:
+    """Reset simulation state without the GUI texture/rerender wait used by Gym reset."""
+    base_env = env.unwrapped
+    env_ids = torch.arange(base_env.num_envs, dtype=torch.int64, device=base_env.device)
+    base_env._reset_idx(env_ids)
+    base_env.scene.write_data_to_sim()
+    base_env.sim.forward()
+    base_env.obs_buf = base_env.observation_manager.compute(update_history=True)
+    return env.get_observations()
+
+
 def force_command(command_term, command: torch.Tensor) -> None:
     command_value = command.to(dtype=command_term.vel_command_b.dtype).unsqueeze(0).repeat(command_term.num_envs, 1)
     command_term.vel_command_b[:, :3] = command_value
@@ -327,27 +387,39 @@ def main() -> None:
 
     print(f"[INFO] DreamWaQ task: {task}", flush=True)
     env = gym.make(task, cfg=env_cfg)
-    env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+    print("[INFO] DreamWaQ environment created; wrapping for RSL-RL", flush=True)
+    env = GuiRslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+    print("[INFO] DreamWaQ environment wrapped; creating policy runner", flush=True)
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+    print("[INFO] DreamWaQ policy runner created", flush=True)
     print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
     runner.load(str(checkpoint))
+    print("[INFO] DreamWaQ checkpoint loaded", flush=True)
     policy = runner.get_inference_policy(device=env.unwrapped.device)
     policy_nn = runner.alg.policy
 
     base_env = env.unwrapped
+    base_env.cfg.sim.render_interval = 1_000_000_000
     robot = base_env.scene["robot"]
     command_term = base_env.command_manager.get_term("base_velocity")
     keyboard = IncrementalVelocityKeyboard(base_env.device)
     camera = FollowCamera(robot)
+    print("[INFO] DreamWaQ GUI follow camera initialized", flush=True)
+    base_env.sim.play()
     obs = reset_env(env)
+    camera.update()
+    simulation_app.update()
+    print("[INFO] DreamWaQ GUI environment state initialized", flush=True)
     force_command(command_term, keyboard.command)
-    obs = env.get_observations()
     timestep = 0
     last_print = 0.0
     dt = base_env.step_dt
 
-    while simulation_app.is_running() and not keyboard.quit_requested:
+    while not keyboard.quit_requested:
         step_start = time.time()
+        keyboard.poll()
+        if timestep == 0:
+            print("[INFO] DreamWaQ GUI first loop entered", flush=True)
         if keyboard.reset_requested:
             obs = reset_env(env)
             keyboard.reset_requested = False
@@ -357,19 +429,34 @@ def main() -> None:
 
         force_command(command_term, keyboard.command)
         obs = env.get_observations()
+        if timestep == 0:
+            print("[INFO] DreamWaQ GUI first observation ready", flush=True)
         with torch.inference_mode():
             actions = policy(obs)
-        obs, _, dones, _ = env.step(actions)
+        if timestep == 0:
+            print("[INFO] DreamWaQ GUI first policy action ready", flush=True)
+        try:
+            obs, _, dones, _ = env.step(actions)
+        except BaseException as exc:
+            print(f"[ERROR] DreamWaQ GUI step failed: {type(exc).__name__}: {exc}", flush=True)
+            traceback.print_exc()
+            raise
+        camera.update()
+        simulation_app.update()
+        if timestep == 0:
+            print("GOGO_GUI_READY", flush=True)
         force_command(command_term, keyboard.command)
         if hasattr(policy_nn, "reset"):
             policy_nn.reset(dones)
-        camera.update()
-
         timestep += 1
         now = time.time()
         if now - last_print >= 1.0:
             cmd = keyboard.command.detach().cpu().tolist()
-            print(f"[DreamWaQ] command x={cmd[0]:+.2f} y={cmd[1]:+.2f} yaw={cmd[2]:+.2f}", flush=True)
+            print(
+                f"GOGO_GUI_HEARTBEAT step={timestep} command="
+                f"{cmd[0]:+.2f},{cmd[1]:+.2f},{cmd[2]:+.2f}",
+                flush=True,
+            )
             last_print = now
         if args_cli.steps and timestep >= args_cli.steps:
             break

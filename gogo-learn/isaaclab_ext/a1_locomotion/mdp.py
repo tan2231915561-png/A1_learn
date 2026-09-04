@@ -9,7 +9,17 @@ from isaaclab.managers import SceneEntityCfg
 import isaaclab.utils.math as math_utils
 
 
-TROT_FOOT_PHASE_OFFSETS = (0.0, 0.0, 0.5, 0.5)
+def trot_phase_offsets_for_foot_order(foot_names: tuple[str, ...] | list[str]) -> tuple[float, ...]:
+    """Return diagonal-trot phase offsets for an explicit FL/FR/RL/RR foot order."""
+    legs = tuple(name.upper().removesuffix("_FOOT") for name in foot_names)
+    expected = {"FL", "FR", "RL", "RR"}
+    if len(legs) != 4 or set(legs) != expected:
+        raise ValueError(f"foot_names must contain FL/FR/RL/RR exactly once, got {foot_names!r}")
+    return tuple(0.0 if leg in {"FL", "RR"} else 0.5 for leg in legs)
+
+
+TROT_FOOT_PHASE_ORDER = ("FL_foot", "RR_foot", "FR_foot", "RL_foot")
+TROT_FOOT_PHASE_OFFSETS = trot_phase_offsets_for_foot_order(TROT_FOOT_PHASE_ORDER)
 TROT_F_MIN = 1.4
 TROT_F_MAX = 3.2
 TROT_F_GAIN = 0.8
@@ -567,6 +577,61 @@ def normalized_contact_forces(
     scale = 2.0 / (force_max - force_min)
     shift = 0.5 * (force_max + force_min)
     return (forces - shift) * scale
+
+
+def dreamwaq_foot_clearance_body_frame(
+    env,
+    asset_cfg: SceneEntityCfg,
+    desired_clearance: float = -0.20,
+) -> torch.Tensor:
+    """公开 DreamWaQ 的机身坐标足端 clearance 惩罚。"""
+
+    asset = env.scene[asset_cfg.name]
+    foot_pos_w = asset.data.body_pos_w[:, asset_cfg.body_ids, :]
+    root_pos_w = asset.data.root_pos_w.unsqueeze(1)
+    foot_vel_w = asset.data.body_lin_vel_w[:, asset_cfg.body_ids, :]
+    root_vel_w = getattr(asset.data, "root_lin_vel_w", None)
+    if root_vel_w is not None:
+        foot_vel_w = foot_vel_w - root_vel_w.unsqueeze(1)
+    root_quat = asset.data.root_quat_w.unsqueeze(1).expand(-1, foot_pos_w.shape[1], -1)
+    foot_pos_b = math_utils.quat_apply_inverse(root_quat, foot_pos_w - root_pos_w)
+    foot_vel_b = math_utils.quat_apply_inverse(root_quat, foot_vel_w)
+    height_error = torch.square(foot_pos_b[..., 2] - float(desired_clearance))
+    lateral_speed = torch.linalg.norm(foot_vel_b[..., :2], dim=-1)
+    return torch.sum(height_error * lateral_speed, dim=1)
+
+
+def stumble_penalty(
+    env,
+    sensor_cfg: SceneEntityCfg,
+    threshold_ratio: float = 5.0,
+) -> torch.Tensor:
+    """惩罚足端水平冲击明显大于竖直支撑力的绊倒接触。"""
+
+    sensor = env.scene.sensors[sensor_cfg.name]
+    forces = sensor.data.net_forces_w[:, sensor_cfg.body_ids, :]
+    horizontal = torch.linalg.norm(forces[..., :2], dim=-1)
+    vertical = torch.abs(forces[..., 2])
+    return torch.any(horizontal > float(threshold_ratio) * vertical, dim=1).to(dtype=forces.dtype)
+
+
+def dreamwaq_joint_acc_l2(env, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
+    """按策略步长计算 DreamWaQ 的关节加速度惩罚。"""
+
+    asset = env.scene[asset_cfg.name]
+    current = asset.data.joint_vel[:, asset_cfg.joint_ids]
+    previous = getattr(env, "_gogo_dreamwaq_prev_joint_vel", None)
+    if previous is None or previous.shape != current.shape:
+        env._gogo_dreamwaq_prev_joint_vel = current.detach().clone()
+        return torch.zeros(current.shape[0], dtype=current.dtype, device=current.device)
+
+    acceleration = (current - previous) / float(env.step_dt)
+    episode_length = getattr(env, "episode_length_buf", None)
+    if episode_length is not None:
+        first_step = episode_length.to(device=current.device) <= 1
+        acceleration = torch.where(first_step.unsqueeze(1), torch.zeros_like(acceleration), acceleration)
+    env._gogo_dreamwaq_prev_joint_vel = current.detach().clone()
+    return torch.sum(torch.square(acceleration), dim=1)
 
 
 def base_pose_fall(
@@ -1508,6 +1573,91 @@ def terrain_levels_vel_public_init_guard(
     return torch.mean(terrain.terrain_levels.float())
 
 
+def amp_style_ids_from_commands(commands: torch.Tensor) -> torch.Tensor:
+    """Map velocity commands to the versioned omnidirectional MPC style ids."""
+    if commands.ndim != 2 or commands.shape[1] < 3:
+        raise ValueError(f"commands must have shape (N, >=3), got {tuple(commands.shape)}")
+    x, y, yaw = commands[:, 0], commands[:, 1], commands[:, 2]
+    planar = torch.linalg.norm(commands[:, :2], dim=1)
+    style = torch.zeros(commands.shape[0], dtype=torch.long, device=commands.device)
+    stand = torch.linalg.norm(commands[:, :3], dim=1) < 0.05
+    straight = (torch.abs(y) < 0.08) & (torch.abs(yaw) < 0.15)
+    style[stand] = 1
+    style[(x >= 0.08) & (x < 0.40) & straight] = 2
+    style[(x >= 0.40) & (x < 0.75) & straight] = 3
+    style[(x >= 0.75) & straight] = 4
+    style[(x <= -0.08) & straight] = 5
+    style[(torch.abs(x) < 0.12) & (y >= 0.08) & (torch.abs(yaw) < 0.15)] = 6
+    style[(torch.abs(x) < 0.12) & (y <= -0.08) & (torch.abs(yaw) < 0.15)] = 7
+    style[(yaw >= 0.15) & (planar < 0.12)] = 8
+    style[(yaw <= -0.15) & (planar < 0.12)] = 9
+    mixed = (planar >= 0.12) & (torch.abs(yaw) >= 0.15)
+    style[mixed & ((y > 0.0) | (yaw > 0.0))] = 10
+    style[mixed & ((y < 0.0) | (yaw < 0.0))] = 11
+    return style
+
+
+def amp_gate_from_style_and_terrain(style_ids: torch.Tensor, terrain_is_flat: torch.Tensor) -> torch.Tensor:
+    """Enable AMP only for supported commands on explicit flat terrain tiles."""
+    if style_ids.shape != terrain_is_flat.shape:
+        raise ValueError(f"style and terrain masks must match, got {style_ids.shape} and {terrain_is_flat.shape}")
+    return ((style_ids > 0) & terrain_is_flat.to(dtype=torch.bool)).to(dtype=torch.float32)
+
+
+def amp_foot_pos_body(
+    env,
+    asset_cfg: SceneEntityCfg,
+) -> torch.Tensor:
+    """Return selected foot positions in the full root-body frame."""
+    asset = env.scene[asset_cfg.name]
+    foot_pos_w = asset.data.body_pos_w[:, asset_cfg.body_ids]
+    root_pos_w = asset.data.root_pos_w[:, None, :]
+    offsets_w = foot_pos_w - root_pos_w
+    root_quat = asset.data.root_quat_w[:, None, :].expand(-1, offsets_w.shape[1], -1)
+    offsets_b = math_utils.quat_rotate_inverse(root_quat.reshape(-1, 4), offsets_w.reshape(-1, 3))
+    return offsets_b.reshape(offsets_w.shape[0], -1)
+
+
+def amp_style_id(env, command_name: str = "base_velocity") -> torch.Tensor:
+    """Return one AMP style id per environment as a one-column tensor."""
+    command = env.command_manager.get_command(command_name)
+    return amp_style_ids_from_commands(command).unsqueeze(-1)
+
+
+def amp_flat_terrain_mask(env) -> torch.Tensor:
+    """Identify explicit flat generator columns; unknown terrain layouts are gated off."""
+    terrain = env.scene.terrain
+    terrain_types = getattr(terrain, "terrain_types", None)
+    generator = getattr(terrain.cfg, "terrain_generator", None)
+    if terrain_types is None or generator is None or "flat" not in generator.sub_terrains:
+        return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    names = list(generator.sub_terrains)
+    proportions = [float(generator.sub_terrains[name].proportion) for name in names]
+    total = max(sum(proportions), 1.0e-12)
+    cumulative = []
+    running = 0.0
+    for proportion in proportions:
+        running += proportion / total
+        cumulative.append(running)
+    flat_index = names.index("flat")
+    flat_columns = []
+    for column in range(int(generator.num_cols)):
+        choice = column / float(generator.num_cols) + 0.001
+        type_index = next((index for index, upper in enumerate(cumulative) if choice <= upper), len(cumulative) - 1)
+        if type_index == flat_index:
+            flat_columns.append(column)
+    if not flat_columns:
+        return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    columns = torch.as_tensor(flat_columns, device=terrain_types.device, dtype=terrain_types.dtype)
+    return torch.isin(terrain_types, columns)
+
+
+def amp_style_gate(env, command_name: str = "base_velocity") -> torch.Tensor:
+    """Return a one-column AMP reward/replay gate."""
+    style = amp_style_ids_from_commands(env.command_manager.get_command(command_name))
+    return amp_gate_from_style_and_terrain(style, amp_flat_terrain_mask(env)).unsqueeze(-1)
+
+
 def motor_power_percent(
     env,
     max_joint_power: float = 250.0,
@@ -1802,6 +1952,11 @@ def action_smoothness_l2(env) -> torch.Tensor:
     previous_previous_action = getattr(env, "_gogo_prev_prev_action", None)
     if previous_previous_action is None or previous_previous_action.shape != current_action.shape:
         previous_previous_action = previous_action
+    else:
+        # ActionManager clears prev_action per environment on reset.  Do not
+        # carry the prior episode into the second-order difference.
+        reset_envs = previous_action.abs().sum(dim=1) <= 1.0e-8
+        previous_previous_action = torch.where(reset_envs.unsqueeze(1), previous_action, previous_previous_action)
     value = torch.sum(torch.square(current_action - 2.0 * previous_action + previous_previous_action), dim=1)
     env._gogo_prev_prev_action = previous_action.detach().clone()
     return value
