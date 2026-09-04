@@ -218,6 +218,8 @@ def main() -> int:
         command_samples = []
         action_samples = []
         reward_samples = []
+        reward_valid_samples = []
+        nonfinite_reward_count = 0
         torque_samples = []
         cenet_samples = []
         cenet_velocity_samples = []
@@ -361,6 +363,14 @@ def main() -> int:
                 torque = robot.data.applied_torque
                 done_flat = dones.to(dtype=torch.bool).flatten()
                 metric_sample_valid = ~done_flat
+                reward_flat = rewards.detach().reshape(-1)
+                if reward_flat.numel() != done_flat.numel():
+                    raise RuntimeError(
+                        "evaluation reward shape does not match environment count: "
+                        f"rewards={tuple(rewards.shape)}, num_envs={done_flat.numel()}"
+                    )
+                finite_reward = torch.isfinite(reward_flat)
+                nonfinite_reward_count += int((~finite_reward).sum().item())
                 foot_net_forces_w = contact_sensor.data.net_forces_w[:, contact_foot_ids, :]
                 foot_pos_w = robot.data.body_pos_w[:, foot_body_ids, :]
                 body_com_pos_w = robot.data.body_com_pos_w
@@ -406,7 +416,8 @@ def main() -> int:
                 policy_nn.reset(done_flat)
                 velocity_samples.append(robot.data.root_lin_vel_b[:, :3].detach().clone())
                 action_samples.append(actions.detach().clone())
-                reward_samples.append(rewards.detach().clone())
+                reward_samples.append(reward_flat.clone())
+                reward_valid_samples.append((finite_reward & metric_sample_valid).clone())
                 torque_samples.append(torque.detach().clone())
                 foot_vertical_load_samples.append(foot_vertical_load.detach().clone())
                 foot_load_fraction_samples.append(foot_load_fraction.detach().clone())
@@ -459,6 +470,7 @@ def main() -> int:
         commands = torch.stack(command_samples)
         actions = torch.stack(action_samples)
         rewards = torch.stack(reward_samples)
+        reward_valid = torch.stack(reward_valid_samples)
         torques = torch.stack(torque_samples)
         world_velocities = torch.stack(world_velocity_samples)
         root_yaws = torch.stack(root_yaw_samples)
@@ -485,7 +497,13 @@ def main() -> int:
         vy_mean, vy_std = mean_std(velocities[:, :, 1])
         wz_mean, wz_std = mean_std(velocities[:, :, 2])
         cmd_x_mean, cmd_x_std = mean_std(commands[:, :, 0])
-        reward_mean, reward_std = mean_std(rewards)
+        valid_rewards = rewards[reward_valid]
+        if valid_rewards.numel() > 0:
+            reward_mean, reward_std = mean_std(valid_rewards)
+            reward_valid_fraction = float(valid_rewards.numel()) / float(rewards.numel())
+        else:
+            reward_mean, reward_std = float("nan"), float("nan")
+            reward_valid_fraction = 0.0
         action_abs_mean, action_abs_std = mean_std(torch.abs(actions))
         torque_abs_mean, torque_abs_std = mean_std(torch.abs(torques))
         foot_vertical_load_values = torch.stack(foot_vertical_load_samples)
@@ -748,6 +766,8 @@ def main() -> int:
                 "root_yaw_delta_mean_rad": round(yaw_end_mean - yaw_start_mean, 4),
                 "reward_mean": round(reward_mean, 4),
                 "reward_std": round(reward_std, 4),
+                "reward_valid_fraction": round(reward_valid_fraction, 6),
+                "nonfinite_reward_count": nonfinite_reward_count,
                 "action_abs_mean": round(action_abs_mean, 4),
                 "action_abs_std": round(action_abs_std, 4),
                 "torque_abs_mean": round(torque_abs_mean, 4),

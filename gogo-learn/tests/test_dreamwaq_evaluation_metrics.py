@@ -42,6 +42,15 @@ class DreamWaQEvaluationMetricsTest(unittest.TestCase):
         self.assertIn("body_integrated_displacement", evaluator)
         self.assertIn("integrated_forward_body_mean", evaluator)
 
+    def test_evaluator_excludes_nonfinite_terminal_rewards_from_summary(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("reward_valid_samples", evaluator)
+        self.assertIn("nonfinite_reward_count", evaluator)
+        self.assertIn("metric_sample_valid", evaluator)
+
     def test_evaluator_always_collects_support_metrics_with_actual_masses(self) -> None:
         evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
             encoding="utf-8"
