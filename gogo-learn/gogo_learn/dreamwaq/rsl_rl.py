@@ -126,9 +126,19 @@ class DreamWaQPPO(PPO):
     def process_env_step(self, obs, rewards, dones, extras):
         """在基类写入 rollout 前保存下一观测，供 CENet 重建目标使用。"""
 
+        self._require_finite_observations("environment observations", obs)
+        self._require_finite_tensor("environment rewards", rewards)
         self._record_episode_rewards(rewards, dones)
         self.transition.next_observations = obs
         super().process_env_step(obs, rewards, dones, extras)
+
+    def compute_returns(self, obs):
+        """计算回报并在进入 PPO 更新前验证 rollout 数值。"""
+
+        self._require_finite_observations("bootstrap observations", obs)
+        super().compute_returns(obs)
+        self._require_finite_tensor("rollout returns", self.storage.returns)
+        self._require_finite_tensor("rollout advantages", self.storage.advantages)
 
     def update(self) -> dict[str, float]:
         """使用隔离的优化器分别更新 PPO 与 CENet。"""
@@ -205,7 +215,8 @@ class DreamWaQPPO(PPO):
             if self.desired_kl is not None and self.schedule == "adaptive":
                 self._adapt_learning_rate(sigma_batch, old_sigma_batch, old_mu_batch, mu_batch)
 
-            ratio = torch.exp(actions_log_prob_batch - torch.squeeze(old_actions_log_prob_batch))
+            log_ratio = actions_log_prob_batch - torch.squeeze(old_actions_log_prob_batch)
+            ratio = torch.exp(log_ratio)
             surrogate = -torch.squeeze(advantages_batch) * ratio
             surrogate_clipped = -torch.squeeze(advantages_batch) * torch.clamp(
                 ratio, 1.0 - self.clip_param, 1.0 + self.clip_param
@@ -220,6 +231,9 @@ class DreamWaQPPO(PPO):
                 value_losses_clipped = (value_clipped - returns_batch).pow(2)
                 value_loss = torch.max(value_losses, value_losses_clipped).mean()
             else:
+                value_clipped = None
+                value_losses = (value_batch - returns_batch).pow(2)
+                value_losses_clipped = None
                 value_loss = (returns_batch - value_batch).pow(2).mean()
 
             # 标准 PPO 目标：策略裁剪损失 + value 损失 - 探索熵。
@@ -293,7 +307,31 @@ class DreamWaQPPO(PPO):
             else:
                 self.optimizer.zero_grad()
                 self.cenet_optimizer.zero_grad()
-                self._require_finite_tensor("PPO loss", policy_loss)
+                if not bool(torch.isfinite(policy_loss).all()):
+                    components = {
+                        "policy_loss": policy_loss,
+                        "obs_policy": obs_batch["policy"],
+                        "obs_critic": obs_batch["critic"],
+                        "advantages": advantages_batch,
+                        "returns": returns_batch,
+                        "old_actions_log_prob": old_actions_log_prob_batch,
+                        "actions_log_prob": actions_log_prob_batch,
+                        "log_ratio": log_ratio,
+                        "ratio": ratio,
+                        "surrogate": surrogate,
+                        "surrogate_clipped": surrogate_clipped,
+                        "value_batch": value_batch,
+                        "value_losses": value_losses,
+                        "entropy": entropy_batch,
+                        "old_mu": old_mu_batch,
+                        "old_sigma": old_sigma_batch,
+                        "mu": mu_batch,
+                        "sigma": sigma_batch,
+                    }
+                    if value_losses_clipped is not None:
+                        components["value_losses_clipped"] = value_losses_clipped
+                    details = self._nonfinite_component_report(components)
+                    raise FloatingPointError(f"PPO loss contains non-finite values; {details}")
                 self._require_finite_tensor("CENet loss", weighted_cenet_loss)
                 policy_loss.backward()
                 for parameter in self._cenet_parameters:
@@ -376,7 +414,42 @@ class DreamWaQPPO(PPO):
     @staticmethod
     def _require_finite_tensor(label: str, value: torch.Tensor) -> None:
         if not bool(torch.isfinite(value).all()):
-            raise FloatingPointError(f"{label} contains non-finite values")
+            details = DreamWaQPPO._nonfinite_component_report({label: value})
+            raise FloatingPointError(f"{label} contains non-finite values; {details}")
+
+    @staticmethod
+    def _nonfinite_component_report(components: dict[str, torch.Tensor]) -> str:
+        """Summarize exactly which tensors contain NaN/Inf for reproducible failure diagnosis."""
+
+        reports: list[str] = []
+        for name, value in components.items():
+            if not torch.is_tensor(value):
+                continue
+            finite = torch.isfinite(value)
+            if bool(finite.all()):
+                continue
+            flat = value.detach().reshape(-1)
+            finite_flat = flat[finite.reshape(-1)]
+            bad_count = int((~finite.reshape(-1)).sum().item())
+            if finite_flat.numel() > 0:
+                finite_range = (
+                    f"finite_min={float(finite_flat.min().item()):.6g},"
+                    f"finite_max={float(finite_flat.max().item()):.6g}"
+                )
+            else:
+                finite_range = "finite_range=empty"
+            reports.append(
+                f"{name}(shape={tuple(value.shape)}, bad={bad_count}/{flat.numel()}, {finite_range})"
+            )
+        return "; ".join(reports) if reports else "no non-finite component identified"
+
+    @classmethod
+    def _require_finite_observations(cls, label: str, obs) -> None:
+        components = {str(key): value for key, value in obs.items() if torch.is_tensor(value)}
+        bad = {name: value for name, value in components.items() if not bool(torch.isfinite(value).all())}
+        if bad:
+            details = cls._nonfinite_component_report(bad)
+            raise FloatingPointError(f"{label} contain non-finite values; {details}")
 
     @staticmethod
     def _require_finite_gradients(label: str, parameters: list[torch.nn.Parameter]) -> None:

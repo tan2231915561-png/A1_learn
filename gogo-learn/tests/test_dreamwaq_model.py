@@ -386,6 +386,21 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertIn("self.policy.project_action_std_()", source)
         self.assertIn("_require_finite_tensor", source)
 
+    def test_ppo_nonfinite_report_names_bad_intermediate_tensors(self) -> None:
+        from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO
+
+        report = DreamWaQPPO._nonfinite_component_report(
+            {
+                "advantages": torch.tensor([0.0, float("nan")]),
+                "ratio": torch.tensor([float("inf"), 1.0]),
+                "value_loss": torch.tensor([0.0, 1.0]),
+            }
+        )
+
+        self.assertIn("advantages", report)
+        self.assertIn("ratio", report)
+        self.assertIn("bad=1", report)
+
     def test_cenet_shapes_and_loss(self) -> None:
         from gogo_learn.dreamwaq.model import ContextAidedEstimator
 
