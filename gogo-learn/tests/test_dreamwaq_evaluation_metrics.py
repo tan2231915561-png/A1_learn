@@ -49,6 +49,8 @@ class DreamWaQEvaluationMetricsTest(unittest.TestCase):
 
         self.assertIn("reward_valid_samples", evaluator)
         self.assertIn("nonfinite_reward_count", evaluator)
+        self.assertIn("nonfinite_reward_terms", evaluator)
+        self.assertIn("reward_manager._step_reward", evaluator)
         self.assertIn("metric_sample_valid", evaluator)
 
     def test_evaluator_always_collects_support_metrics_with_actual_masses(self) -> None:

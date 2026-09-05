@@ -220,6 +220,7 @@ def main() -> int:
         reward_samples = []
         reward_valid_samples = []
         nonfinite_reward_count = 0
+        nonfinite_reward_terms: dict[str, int] = {}
         torque_samples = []
         cenet_samples = []
         cenet_velocity_samples = []
@@ -371,6 +372,14 @@ def main() -> int:
                     )
                 finite_reward = torch.isfinite(reward_flat)
                 nonfinite_reward_count += int((~finite_reward).sum().item())
+                if not bool(finite_reward.all()):
+                    step_reward = base_env.reward_manager._step_reward.detach()
+                    for term_idx, term_name in enumerate(base_env.reward_manager.active_terms):
+                        bad_term_count = int((~torch.isfinite(step_reward[:, term_idx])).sum().item())
+                        if bad_term_count:
+                            nonfinite_reward_terms[term_name] = (
+                                nonfinite_reward_terms.get(term_name, 0) + bad_term_count
+                            )
                 foot_net_forces_w = contact_sensor.data.net_forces_w[:, contact_foot_ids, :]
                 foot_pos_w = robot.data.body_pos_w[:, foot_body_ids, :]
                 body_com_pos_w = robot.data.body_com_pos_w
@@ -768,6 +777,7 @@ def main() -> int:
                 "reward_std": round(reward_std, 4),
                 "reward_valid_fraction": round(reward_valid_fraction, 6),
                 "nonfinite_reward_count": nonfinite_reward_count,
+                "nonfinite_reward_terms": nonfinite_reward_terms,
                 "action_abs_mean": round(action_abs_mean, 4),
                 "action_abs_std": round(action_abs_std, 4),
                 "torque_abs_mean": round(torque_abs_mean, 4),
