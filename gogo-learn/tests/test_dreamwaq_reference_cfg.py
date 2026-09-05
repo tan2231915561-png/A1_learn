@@ -53,7 +53,7 @@ class DreamWaQReferenceCfgTest(unittest.TestCase):
         self.assertEqual(cfg.rewards.base_height_l2.weight, -5.0)
         self.assertEqual(cfg.rewards.dof_torques_l2.weight, -1.0e-4)
         self.assertEqual(cfg.rewards.dof_pos_limits.weight, -2.0)
-        self.assertEqual(cfg.rewards.base_height_l2.params["sensor_cfg"].name, "height_scanner")
+        self.assertEqual(cfg.rewards.base_height_l2.params["sensor_cfg"].name, "base_height_scanner")
         self.assertEqual(cfg.rewards.dof_acc_l2.func.__name__, "dreamwaq_joint_acc_l2")
         self.assertIsNone(cfg.rewards.joint_power)
         self.assertIsNone(cfg.rewards.power_distribution)

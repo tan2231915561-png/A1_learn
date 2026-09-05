@@ -1943,6 +1943,26 @@ def dreamwaq_foot_clearance_l2(
     return torch.sum(foot_height_error * foot_speed_xy, dim=1)
 
 
+def finite_base_height_l2(
+    env,
+    target_height: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("base_height_scanner"),
+) -> torch.Tensor:
+    """Penalize terrain-relative base height while ignoring invalid ray hits."""
+
+    asset = env.scene[asset_cfg.name]
+    sensor = env.scene[sensor_cfg.name]
+    terrain_heights = sensor.data.ray_hits_w[..., 2]
+    finite_mask = torch.isfinite(terrain_heights)
+    finite_counts = finite_mask.sum(dim=1)
+    terrain_height_sum = torch.where(finite_mask, terrain_heights, 0.0).sum(dim=1)
+    terrain_height_mean = terrain_height_sum / finite_counts.clamp_min(1)
+    height_error = asset.data.root_pos_w[:, 2] - (terrain_height_mean + float(target_height))
+    penalty = torch.square(height_error)
+    return torch.where(finite_counts > 0, penalty, torch.zeros_like(penalty))
+
+
 def action_smoothness_l2(env) -> torch.Tensor:
     """Second-order action smoothness penalty."""
     current_action = env.action_manager.action

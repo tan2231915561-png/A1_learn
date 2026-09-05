@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from isaaclab.managers import RewardTermCfg as RewTerm
+from isaaclab.managers import SceneEntityCfg
+from isaaclab.sensors import patterns
 from isaaclab.utils import configclass
 
 from . import mdp as gogo_mdp
@@ -55,6 +57,12 @@ def _apply_paper_reward_contract(cfg: GogoA1PaceDreamWaQPaperRewardsFullSpeedEnv
             term.weight = PAPER_REWARD_WEIGHTS[name]
     cfg.rewards.track_lin_vel_xy_exp.params["std"] = 0.5
     cfg.rewards.track_ang_vel_z_exp.params["std"] = 0.5
+    base_height_scanner = cfg.scene.height_scanner.copy()
+    base_height_scanner.pattern_cfg = patterns.GridPatternCfg(resolution=0.05, size=[0.3, 0.3])
+    base_height_scanner.debug_vis = False
+    cfg.scene.base_height_scanner = base_height_scanner
+    cfg.rewards.base_height_l2.func = gogo_mdp.finite_base_height_l2
+    cfg.rewards.base_height_l2.params["sensor_cfg"] = SceneEntityCfg("base_height_scanner")
     cfg.rewards.base_height_l2.params["target_height"] = 0.36
     cfg.rewards.dreamwaq_foot_clearance.params["desired_clearance"] = 0.08
 

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 import gymnasium as gym
+import torch
 
 SNAPSHOT_ROOT = Path(r"D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\snapshot")
 PACE_ROOT = SNAPSHOT_ROOT / "pace-sim2real"
@@ -14,6 +16,7 @@ os.environ["A1_PACE_FIT_MANIFEST"] = str(PACE_MANIFEST)
 
 from tests.pace_test_app import simulation_app  # noqa: E402,F401
 
+from isaaclab.managers import SceneEntityCfg  # noqa: E402
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as velocity_mdp  # noqa: E402
 from isaaclab_ext.a1_locomotion import mdp as gogo_mdp  # noqa: E402
 from isaaclab_ext.a1_locomotion.pace_dreamwaq_minimal_env_cfg import (  # noqa: E402
@@ -40,6 +43,71 @@ INIT_LEVEL3_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-PaperRewards-MixedTerrain-InitLev
 
 
 class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
+    @staticmethod
+    def _height_reward_env(root_heights: list[float], terrain_heights: list[list[float]]):
+        root_pos_w = torch.zeros(len(root_heights), 3, dtype=torch.float32)
+        root_pos_w[:, 2] = torch.tensor(root_heights, dtype=torch.float32)
+        ray_hits_w = torch.zeros(len(root_heights), len(terrain_heights[0]), 3, dtype=torch.float32)
+        ray_hits_w[..., 2] = torch.tensor(terrain_heights, dtype=torch.float32)
+        return SimpleNamespace(
+            scene={
+                "robot": SimpleNamespace(data=SimpleNamespace(root_pos_w=root_pos_w)),
+                "base_height_scanner": SimpleNamespace(data=SimpleNamespace(ray_hits_w=ray_hits_w)),
+            }
+        )
+
+    def test_base_height_reward_uses_a_separate_reference_sized_local_scan(self) -> None:
+        cfg = GogoA1PaceDreamWaQPaperRewardsMixedTerrainEnvCfg()
+        terrain_scanner = cfg.scene.height_scanner
+        base_height_scanner = cfg.scene.base_height_scanner
+
+        self.assertEqual(terrain_scanner.pattern_cfg.size, [1.6, 1.0])
+        self.assertEqual(terrain_scanner.pattern_cfg.resolution, 0.1)
+        self.assertEqual(base_height_scanner.pattern_cfg.size, [0.3, 0.3])
+        self.assertEqual(base_height_scanner.pattern_cfg.resolution, 0.05)
+        ray_starts, _ = base_height_scanner.pattern_cfg.func(base_height_scanner.pattern_cfg, "cpu")
+        self.assertEqual(ray_starts.shape, (49, 3))
+        self.assertIs(cfg.rewards.base_height_l2.func, gogo_mdp.finite_base_height_l2)
+        self.assertEqual(cfg.rewards.base_height_l2.params["sensor_cfg"].name, "base_height_scanner")
+
+    def test_base_height_reward_matches_the_finite_local_height_mean(self) -> None:
+        env = self._height_reward_env([0.50], [[0.05, 0.10, 0.15]])
+
+        penalty = gogo_mdp.finite_base_height_l2(
+            env,
+            target_height=0.36,
+            asset_cfg=SceneEntityCfg("robot"),
+            sensor_cfg=SceneEntityCfg("base_height_scanner"),
+        )
+
+        self.assertTrue(torch.allclose(penalty, torch.tensor([0.0016]), atol=1.0e-7))
+
+    def test_base_height_reward_ignores_nonfinite_local_height_samples(self) -> None:
+        env = self._height_reward_env([0.56], [[0.10, float("inf"), float("nan"), 0.30]])
+
+        penalty = gogo_mdp.finite_base_height_l2(
+            env,
+            target_height=0.36,
+            asset_cfg=SceneEntityCfg("robot"),
+            sensor_cfg=SceneEntityCfg("base_height_scanner"),
+        )
+
+        self.assertTrue(torch.isfinite(penalty).all())
+        self.assertTrue(torch.allclose(penalty, torch.zeros(1), atol=1.0e-7))
+
+    def test_base_height_reward_is_zero_when_all_local_height_samples_are_invalid(self) -> None:
+        env = self._height_reward_env([0.42], [[float("inf"), float("nan"), float("-inf")]])
+
+        penalty = gogo_mdp.finite_base_height_l2(
+            env,
+            target_height=0.36,
+            asset_cfg=SceneEntityCfg("robot"),
+            sensor_cfg=SceneEntityCfg("base_height_scanner"),
+        )
+
+        self.assertTrue(torch.isfinite(penalty).all())
+        self.assertTrue(torch.equal(penalty, torch.zeros(1)))
+
     def test_init_level3_only_changes_initial_level_bound(self) -> None:
         base = GogoA1PaceDreamWaQPaperRewardsMixedTerrainEnvCfg()
         level3 = GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg()
