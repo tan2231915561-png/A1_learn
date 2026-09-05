@@ -11,6 +11,11 @@ param(
     [double]$MaxX = 1.0,
     [double]$MaxY = 0.60,
     [double]$MaxYaw = 1.0,
+    [string]$TerrainTypes = '',
+    [int]$TerrainRows = 5,
+    [int]$TerrainCols = 5,
+    [double]$TerrainDifficultyMin = -1.0,
+    [double]$TerrainDifficultyMax = -1.0,
     [int]$GuiStartupTimeoutSeconds = 180,
     [switch]$Visualize
 )
@@ -199,8 +204,25 @@ function Start-Gui {
         $GuiScript, '--task', $Task, '--num_envs', '1',
         '--checkpoint', $selectedCheckpoint, '--max-x', "$MaxX", '--max-y', "$MaxY", '--max-yaw', "$MaxYaw",
         '--min-x', "$MinX", '--camera-distance', '1.4', '--camera-height', '0.45', '--camera-target-height', '0.18',
-        '--camera-focal-length', '16.0'
+        '--camera-focal-length', '16.0', '--terrain-rows', "$TerrainRows", '--terrain-cols', "$TerrainCols"
     )
+    if ($TerrainTypes) {
+        $arguments += @('--terrain-types', $TerrainTypes)
+    }
+    $hasTerrainDifficultyMin = $TerrainDifficultyMin -ge 0.0
+    $hasTerrainDifficultyMax = $TerrainDifficultyMax -ge 0.0
+    if ($hasTerrainDifficultyMin -or $hasTerrainDifficultyMax) {
+        if (-not ($hasTerrainDifficultyMin -and $hasTerrainDifficultyMax)) {
+            throw 'TerrainDifficultyMin and TerrainDifficultyMax must be supplied together.'
+        }
+        if ($TerrainDifficultyMin -gt $TerrainDifficultyMax) {
+            throw 'TerrainDifficultyMin cannot exceed TerrainDifficultyMax.'
+        }
+        $arguments += @(
+            '--terrain-difficulty-min', "$TerrainDifficultyMin",
+            '--terrain-difficulty-max', "$TerrainDifficultyMax"
+        )
+    }
     $process = Start-Process -FilePath $PythonExe -ArgumentList $arguments -WorkingDirectory $Root -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     try {
         @{ pid=$process.Id; script=$GuiScript; task=$Task; checkpoint=$selectedCheckpoint; stdout=$stdout; stderr=$stderr; verified=$false; started=(Get-Date).ToString('o') } |
