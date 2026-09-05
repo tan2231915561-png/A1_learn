@@ -26,6 +26,46 @@ class DreamWaQModelTest(unittest.TestCase):
             )
         )
 
+    @staticmethod
+    def _make_runner_with_terrain(num_envs: int = 16):
+        from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner
+
+        policy = torch.nn.Linear(3, 1)
+        cenet = torch.nn.Linear(3, 2)
+        alg = SimpleNamespace(
+            policy=policy,
+            optimizer=torch.optim.Adam(policy.parameters(), lr=1.0e-3),
+            cenet_optimizer=torch.optim.Adam(cenet.parameters(), lr=1.0e-3),
+        )
+        terrain_origins = torch.arange(10 * 2 * 3, dtype=torch.float32).reshape(10, 2, 3)
+        terrain_levels = torch.arange(num_envs, dtype=torch.long) % 5
+        terrain_types = torch.arange(num_envs, dtype=torch.long) % 2
+        terrain = SimpleNamespace(
+            terrain_levels=terrain_levels.clone(),
+            terrain_types=terrain_types.clone(),
+            terrain_origins=terrain_origins,
+            env_origins=terrain_origins[terrain_levels, terrain_types].clone(),
+            max_terrain_level=10,
+        )
+        base_env = SimpleNamespace(
+            scene=SimpleNamespace(terrain=terrain),
+            _gogo_public_like_terrain_curriculum_started=True,
+        )
+        reset_state = {"count": 0}
+
+        def reset():
+            reset_state["count"] += 1
+            base_env._gogo_public_like_terrain_curriculum_started = True
+
+        runner = DreamWaQOnPolicyRunner.__new__(DreamWaQOnPolicyRunner)
+        runner.alg = alg
+        runner.env = SimpleNamespace(unwrapped=base_env, reset=reset)
+        runner.current_learning_iteration = 7
+        runner.logger_type = "tensorboard"
+        runner.disable_logs = True
+        runner.writer = None
+        return runner, terrain, reset_state
+
     def test_coupled_actor_loss_reaches_cenet(self) -> None:
         torch.manual_seed(23)
         actor_critic = self._make_actor_critic(detach_cenet_for_actor=False)
@@ -157,6 +197,60 @@ class DreamWaQModelTest(unittest.TestCase):
             for key in expected_state["state"]:
                 for name, value in expected_state["state"][key].items():
                     self.assertTrue(torch.equal(value, actual_state["state"][key][name]))
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_dreamwaq_runner_round_trips_terrain_curriculum_state(self) -> None:
+        runner, terrain, reset_state = self._make_runner_with_terrain()
+        expected_levels = terrain.terrain_levels.clone()
+        expected_types = terrain.terrain_types.clone()
+        path = Path(f"{self.id()}.pt")
+        try:
+            runner.save(str(path))
+            saved = torch.load(path, map_location="cpu", weights_only=False)
+            self.assertIn("terrain_curriculum_state", saved)
+
+            terrain.terrain_levels.zero_()
+            terrain.terrain_types.zero_()
+            terrain.env_origins.zero_()
+            runner.load(str(path), load_optimizer=True, map_location="cpu")
+
+            self.assertTrue(torch.equal(terrain.terrain_levels, expected_levels))
+            self.assertTrue(torch.equal(terrain.terrain_types, expected_types))
+            self.assertTrue(
+                torch.equal(
+                    terrain.env_origins,
+                    terrain.terrain_origins[expected_levels, expected_types],
+                )
+            )
+            self.assertEqual(reset_state["count"], 1)
+        finally:
+            path.unlink(missing_ok=True)
+
+    def test_dreamwaq_runner_migrates_legacy_checkpoint_from_requested_mean_level(self) -> None:
+        runner, terrain, reset_state = self._make_runner_with_terrain(num_envs=100)
+        path = Path(f"{self.id()}.pt")
+        try:
+            runner.save(str(path))
+            legacy = torch.load(path, map_location="cpu", weights_only=False)
+            legacy.pop("terrain_curriculum_state", None)
+            torch.save(legacy, path)
+            terrain.terrain_levels.zero_()
+            terrain.env_origins.zero_()
+
+            with patch.dict("os.environ", {"GOGO_TERRAIN_CURRICULUM_RESUME_MEAN": "2.570699"}, clear=False):
+                runner.load(str(path), load_optimizer=True, map_location="cpu")
+
+            self.assertAlmostEqual(float(terrain.terrain_levels.float().mean()), 2.570699, delta=0.01)
+            self.assertGreaterEqual(int(terrain.terrain_levels.min()), 0)
+            self.assertLess(int(terrain.terrain_levels.max()), terrain.max_terrain_level)
+            self.assertTrue(
+                torch.equal(
+                    terrain.env_origins,
+                    terrain.terrain_origins[terrain.terrain_levels, terrain.terrain_types],
+                )
+            )
+            self.assertEqual(reset_state["count"], 1)
         finally:
             path.unlink(missing_ok=True)
 
