@@ -263,6 +263,7 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - continuation 高课程恢复 smoke：`outputs/runtime/train_20260907_061954.out.log`，实测恢复 checkpoint 课程均值约 6.0；30 轮内无 NaN，`base_contact` 约 0.15，证明恢复语义正确但需要渐进适应。
 - continuation 从零 smoke：`outputs/runtime/train_20260907_063420.out.log`，50 轮无 NaN、判别器 prediction 方向正确，但末段 `base_contact≈0.13`、课程均值约 1.4，尚未达到正式质量门槛。
 - continuation Control/AMP A/B：`outputs/amp_ab_smoke/report.md`；等级 0/3、32 环境、300 步、同 seed 下 candidate 前进距离提升约 13.6%，速度误差下降约 0.032 m/s，横漂增加约 0.046 m，需在更长训练和多 seed 复核。
+- 正式 continuation 长训已启动：`outputs/runtime/train_20260907_064102.out.log`，从 `model_17144.pt` 恢复，4096 环境、500 轮、每 500 轮保存；阶段检查至 iteration 17191 仍无 NaN/Inf，`base_contact≈0.03`、课程均值约 2.0。
 
 当前仍未宣称训练质量收敛：更长稳定训练、多 seed Control/AMP 能力 A/B 和删除 AMP 数据后的长步数部署回归属于后续门禁。
 
