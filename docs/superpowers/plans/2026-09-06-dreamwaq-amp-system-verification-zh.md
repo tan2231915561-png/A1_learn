@@ -77,11 +77,11 @@ rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py
 
 ## 4. 分层实施与验收
 
-### Task 0：冻结 IsaacGym 参考快照
+### Task 0：冻结 IsaacGym 参考快照（已完成）
 
-- [ ] 计算上述 6 个参考源码文件 SHA-256，记录 Python 版本、IsaacGym commit、训练配置常量和已知 31/42 陷阱。
-- [ ] 运行参考仓库已有的纯算法/loader 测试；若 Windows 无法启动 IsaacGym，至少执行静态字段提取和纯 PyTorch 公式测试，并明确标注“未运行 IsaacGym 仿真”。
-- [ ] 生成 `docs/superpowers/plans/2026-09-06-dreamwaq-amp-reference-contract.json`，缺少快照时禁止后续代码修改。
+- [x] 计算上述 6 个参考源码文件 SHA-256，记录 Python 版本、IsaacGym commit、训练配置常量和已知 31/42 陷阱。
+- [x] 运行参考仓库已有的纯算法/loader 测试；若 Windows 无法启动 IsaacGym，至少执行静态字段提取和纯 PyTorch 公式测试，并明确标注“未运行 IsaacGym 仿真”。
+- [x] 生成 `docs/superpowers/plans/2026-09-06-dreamwaq-amp-reference-contract.json`，缺少快照时禁止后续代码修改。
 
 验收：参考源码 hash、31 维 state、62 维 transition、reward 常量、`[1024,512]`、Replay 容量和 optimizer 归属均有机器可读记录。
 

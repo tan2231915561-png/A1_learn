@@ -1,0 +1,51 @@
+{
+  "schema": "dreamwaq_amp_reference_contract/isaacgym_v1",
+  "source_mode": "isaacgym_runtime_path",
+  "reference_repository_commit": "76ad835131fd232838a3888fdaf7904c3503fa62",
+  "reference_files": {
+    "legacy_gym/legged_gym/envs/Go2_AMP_DreamWaQ/Go2_AMP_DreamWaQ.py": "8d68df95fbcd34c05247a9d23ee68737cba447f28a8cf68f9e148066c2b94550",
+    "legacy_gym/legged_gym/envs/Go2_AMP_DreamWaQ/Go2_AMP_DreamWaQ_Config.py": "ba31a423fab20cf6f92d19751d78476380cfbe99d1da0c11984da6ac808111ca",
+    "rsl_rl/rsl_rl/datasets/motion_loader.py": "7c681de0dd6ecc5302079d1f78d850234804b518277c84d006c6b862ae5d9816",
+    "rsl_rl/rsl_rl/algorithms/ppo_dreamwaq_amp.py": "9826ae916601842b7f84f4a23e22481c8830f21a69b14ed32daa4d8a3d9d20bb",
+    "rsl_rl/rsl_rl/algorithms/amp_discriminator.py": "84bf23d4049005205b143474f2505c9b9160591d3e29ad40b663f0bf548441db",
+    "rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py": "4e51bf6f6379a1bbffc8a2b1645dbc1b52d820bc13b803a8a63a60ad03493521"
+  },
+  "contracts": {
+    "amp_state_fields": [
+      "dof_pos_12",
+      "base_lin_vel_3",
+      "base_ang_vel_3",
+      "dof_vel_12",
+      "base_height_1"
+    ],
+    "amp_state_dim": 31,
+    "transition_dim": 62,
+    "discriminator_hidden_dims": [1024, 512],
+    "expert_label": 1.0,
+    "policy_label": -1.0,
+    "amp_reward_coefficient": 0.5,
+    "amp_reward_dt": 0.02,
+    "replay_capacity": 1000000,
+    "expert_preload_transitions": 2000000,
+    "num_steps_per_env": 24,
+    "num_learning_epochs": 5,
+    "num_mini_batches": 4,
+    "episode_length_s": 20.0,
+    "terrain_rows": 10,
+    "terrain_cols": 20,
+    "initial_max_terrain_level": 5
+  },
+  "configuration_vs_runtime": {
+    "reference_state_initialization_configured": true,
+    "reference_state_initialization_called_by_reset_idx": false,
+    "reference_state_initialization_policy": "do_not_add_without_separate_contract",
+    "legacy_loader_internal_raw_slice_dim": 42,
+    "legacy_loader_discriminator_output_dim": 31
+  },
+  "notes_zh": [
+    "只采信 IsaacGym 实际被调用的路径。",
+    "旧 loader 的内部原始切片为 42 维，但 feed_forward_generator 实际输出 31 维。",
+    "配置中的 reference_state_initialization 当前没有在 reset_idx 中执行。",
+    "当前合同用于 A1/PACE 适配；Go2 资产和 PACE 执行器不是同一动力学。"
+  ]
+}
