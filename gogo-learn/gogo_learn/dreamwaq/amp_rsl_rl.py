@@ -322,6 +322,10 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
                 except ValueError:
                     print("[WARNING] CENet optimizer state is incompatible; resetting it.", flush=True)
             self._restore_terrain_curriculum(loaded)
+        else:
+            if not load_optimizer and "terrain_curriculum_state" in loaded:
+                # 重置旧 optimizer 不应丢失 checkpoint 中每个环境的课程等级。
+                self._restore_terrain_curriculum(loaded)
         if "amp_discriminator_state_dict" in loaded:
             self.alg.load_amp_state_dict(loaded)
         else:
