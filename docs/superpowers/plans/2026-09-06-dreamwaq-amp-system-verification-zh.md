@@ -254,17 +254,19 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - 在线状态 parity：`outputs/amp_state_parity.json`，`amp_state_shape=[1,31]`、`amp_state_observation_diff_max=0.0`。
 - AMP-Play 推理：`outputs/amp_play_smoke.json`，20 步完成、`nonfinite_reward_count=0`，且加载路径使用 `load_optimizer=False`。
 - GUI 握手：`outputs/runtime/gui_20260907_050801.out.log`，`verified=true`、窗口响应、心跳推进到 12，随后已正常关闭。
-- 有效 checkpoint：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
+- 有效 checkpoint（严格 Reference smoke）：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
 - checkpoint 审计：`training/audit_amp_checkpoint.py` 报告 `valid=true`，三组 RL optimizer、CENet optimizer、AMP state、terrain curriculum 均存在且有限。
 - 旧 optimizer 迁移：`outputs/runtime/train_20260907_040810.out.log`，明确输出重置 RL optimizer，并成功续跑。
 - 非 AMP -> AMP 迁移：使用已有 Reference `model_99.pt`、`GOGO_LOAD_OPTIMIZER=0` 成功从 iteration 99 进入 AMP iteration 99，证明显式 checkpoint 和课程恢复路径可用。
 - 受控 4096 轮廓实验：`outputs/runtime/train_20260907_052240.out.log` 在第 51 轮出现 `base_contact≈0.82`、`mean_noise_std≈0.68`；该 run 已停止，作为“不能直接从随机策略/max_init=5 长训”的反例证据。
 - continuation 4096 轮：从 `model_17095.pt` 到 `model_17144.pt`，`outputs/runtime/train_20260907_055746.out.log`；末段 `base_contact≈0.023`、`mean_noise_std≈0.52`、课程均值约 1.77。
+- continuation 高课程恢复 smoke：`outputs/runtime/train_20260907_061954.out.log`，实测恢复 checkpoint 课程均值约 6.0；30 轮内无 NaN，`base_contact` 约 0.15，证明恢复语义正确但需要渐进适应。
+- continuation 从零 smoke：`outputs/runtime/train_20260907_063420.out.log`，50 轮无 NaN、判别器 prediction 方向正确，但末段 `base_contact≈0.13`、课程均值约 1.4，尚未达到正式质量门槛。
 - continuation Control/AMP A/B：`outputs/amp_ab_smoke/report.md`；等级 0/3、32 环境、300 步、同 seed 下 candidate 前进距离提升约 13.6%，速度误差下降约 0.032 m/s，横漂增加约 0.046 m，需在更长训练和多 seed 复核。
 
 当前仍未宣称训练质量收敛：更长稳定训练、多 seed Control/AMP 能力 A/B 和删除 AMP 数据后的长步数部署回归属于后续门禁。
 
-基于受控实验，正式训练计划必须先使用已稳定的 DreamWaQ checkpoint 或低等级 A1 warm-up，再打开 AMP；AMP 的 31D 状态、判别器公式和联合 optimizer 不因此改变。
+基于受控实验，正式训练计划优先使用已稳定的 DreamWaQ checkpoint 或低等级 A1 warm-up，再打开 AMP；AMP 的 31D 状态、判别器公式和联合 optimizer 不因此改变。恢复高课程等级的 run 需单独观察 `base_contact`，不能直接沿用从低等级 warm-up 得到的结论。
 
 ## 8. 复审结论
 
