@@ -70,7 +70,17 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertTrue(train.kwargs["env_cfg_entry_point"].endswith(":GogoA1PaceDreamWaQAMPEnvCfg"))
         self.assertTrue(play.kwargs["env_cfg_entry_point"].endswith(":GogoA1PaceDreamWaQAMPPlayEnvCfg"))
         self.assertTrue(train.kwargs["rsl_rl_cfg_entry_point"].endswith(":GogoA1PaceDreamWaQAMPRunnerCfg"))
+        self.assertTrue(play.kwargs["rsl_rl_cfg_entry_point"].endswith(":GogoA1PaceDreamWaQAMPPlayRunnerCfg"))
         self.assertIn("MixedTerrainEnvCfg", base.kwargs["env_cfg_entry_point"])
+
+    def test_amp_play_runner_has_no_training_side_manifest_dependency(self) -> None:
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import GogoA1PaceDreamWaQAMPPlayRunnerCfg
+
+        cfg = GogoA1PaceDreamWaQAMPPlayRunnerCfg()
+
+        self.assertEqual(cfg.class_name, "DreamWaQOnPolicyRunner")
+        self.assertEqual(cfg.algorithm.class_name, "DreamWaQPPO")
+        self.assertFalse(hasattr(cfg.algorithm, "amp_manifest_path"))
 
     def test_amp_runner_uses_custom_runner_algorithm_and_reviewed_manifest(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPRunnerCfg()
@@ -88,6 +98,10 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertTrue(cfg.policy.history_includes_current)
         self.assertEqual(cfg.policy.velocity_target_group, "velocity_target")
         self.assertIsNone(cfg.policy.critic_velocity_slice)
+        self.assertFalse(cfg.policy.actor_obs_normalization)
+        self.assertFalse(cfg.policy.critic_obs_normalization)
+        self.assertFalse(cfg.policy.velocity_target_normalization)
+        self.assertEqual(cfg.policy.cenet_decoder_hidden_dims, [64, 128])
 
     def test_amp_observation_groups_have_the_speed_agnostic_contract(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPEnvCfg()

@@ -792,6 +792,22 @@ class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainP
         adaboot=False,
     )
 
+    def __post_init__(self) -> None:
+        # 父类包含旧的 OnlineRMS 设置；这里在最后一道配置钩子中覆盖，
+        # 保证训练 checkpoint 的网络结构与 AMP-Play 完全一致。
+        super().__post_init__()
+        self.policy.init_noise_std = 1.0
+        self.policy.actor_obs_normalization = False
+        self.policy.critic_obs_normalization = False
+        self.policy.velocity_target_normalization = False
+        self.policy.cenet_decoder_hidden_dims = [64, 128]
+        self.policy.history_length = 5
+        self.policy.history_includes_current = True
+        self.policy.velocity_target_group = "velocity_target"
+        self.policy.critic_velocity_slice = None
+        self.policy.detach_cenet_for_actor = True
+        self.algorithm.adaboot = False
+
 
 @configclass
 class GogoA1PaceDreamWaQReferencePPORunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg):
@@ -857,6 +873,38 @@ class GogoA1PaceDreamWaQReferencePPORunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixe
         self.policy.critic_obs_normalization = False
         self.policy.velocity_target_normalization = False
         self.algorithm.adaboot = True
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPPlayRunnerCfg(GogoA1PaceDreamWaQAMPRunnerCfg):
+    """AMP checkpoint 的纯 DreamWaQ 推理配置，不加载专家数据或判别器。"""
+
+    class_name = "DreamWaQOnPolicyRunner"
+    experiment_name = "gogo_a1_pace_dreamwaq_amp_play_v0"
+    algorithm = GogoDreamWaQPPOAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        cenet_learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        cenet_estimation_coef=1.0,
+        cenet_reconstruction_coef=1.0,
+        cenet_kl_beta=1.0,
+        cenet_reconstruction_target="current",
+        adaboot=False,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.algorithm.adaboot = False
 
 
 @configclass

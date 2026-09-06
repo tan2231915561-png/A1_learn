@@ -393,7 +393,8 @@ def main() -> None:
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
     print("[INFO] DreamWaQ policy runner created", flush=True)
     print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
-    runner.load(str(checkpoint))
+    # 推理不需要训练 optimizer、专家 manifest 或 AMP 判别器状态。
+    runner.load(str(checkpoint), load_optimizer=False)
     print("[INFO] DreamWaQ checkpoint loaded", flush=True)
     policy = runner.get_inference_policy(device=env.unwrapped.device)
     policy_nn = runner.alg.policy

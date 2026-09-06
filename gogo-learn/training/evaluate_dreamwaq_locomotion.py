@@ -184,7 +184,8 @@ def main() -> int:
 
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
         print("[INFO] Evaluation runner ready", flush=True)
-        runner.load(args.checkpoint)
+        # 评估只恢复策略权重；不要要求训练侧 optimizer/AMP 专家数据存在。
+        runner.load(args.checkpoint, load_optimizer=False)
         print(f"[INFO] Evaluation checkpoint loaded: {args.checkpoint}", flush=True)
         policy = runner.get_inference_policy(device=env.unwrapped.device)
         policy_nn = runner.alg.policy
