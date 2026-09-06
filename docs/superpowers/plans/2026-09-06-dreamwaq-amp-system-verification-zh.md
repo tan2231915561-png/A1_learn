@@ -194,7 +194,7 @@ VAE optimizer = CENet/VAE
 
 - [x] 纯 Python/PyTorch 已覆盖错维度、空轨迹、NaN state、NaN reward、NaN gradient 和错误 manifest hash 的主要路径。
 - [x] 16 环境运行 2 iterations，确认 loss、reward、transition 和 checkpoint 均有限。
-- [ ] 16 环境强制一次 base contact，检查 terminal transition 和 replay。
+- [x] 通过 `training/smoke_dreamwaq_amp_system.py --force-terminal` 强制一次 base contact，检查 terminal transition 和 replay。
 - [x] 4096 环境运行 5 iterations，确认 steps/env、optimizer step count、AMP reward 均值和 CENet loss 均有限。
 - [x] 训练日志中同时有 task reward、AMP reward、AMP loss、gradient penalty、CENet loss 和 mean noise std；policy/expert prediction 的结构化扩展仍待补充。
 
@@ -246,6 +246,7 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - 1 环境首轮：`outputs/runtime/train_20260907_033556.out.log`，确认 `amp_state=(31,)`、联合更新和保存成功。
 - 16 环境 2 轮：`outputs/runtime/train_20260907_040335.out.log`，无 NaN/Inf。
 - 4096 环境 5 轮：`outputs/runtime/train_20260907_040449.out.log`，约 `2.6e4 steps/s`，无 NaN/Inf。
+- 终止帧故障注入：`outputs/amp_runtime_smoke.json`，`done_count=1`、`terminal_mask_count=1`、`nonfinite_count=0`，终止帧与 reset 后状态可区分。
 - 有效 checkpoint：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
 - checkpoint 审计：`training/audit_amp_checkpoint.py` 报告 `valid=true`，三组 RL optimizer、CENet optimizer、AMP state、terrain curriculum 均存在且有限。
 - 旧 optimizer 迁移：`outputs/runtime/train_20260907_040810.out.log`，明确输出重置 RL optimizer，并成功续跑。
