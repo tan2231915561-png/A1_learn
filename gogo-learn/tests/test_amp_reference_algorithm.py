@@ -177,6 +177,8 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         self.assertEqual(state.shape, (1, AMP_STATE_DIM))
         self.assertTrue(torch.allclose(state[:, -1:], term_height))
         self.assertAlmostEqual(float(state[0, -1]), 0.35, places=6)
+        # Prevent ManagerBasedEnv.__del__ from trying to close a __new__ instance.
+        env._is_closed = True
 
 
 if __name__ == "__main__":
