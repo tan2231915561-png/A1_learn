@@ -280,6 +280,6 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 
 **第二轮：A1 接口审查。** 只检查当前项目的 `DreamWaQActorCritic`、`DreamWaQPPO`、storage、ManagerBasedRLEnv 和 AMP 原型，确认需要改动 27 维状态、post-reset next state、AMP runner 继承、CENet/课程恢复和配置串线。A1 的 PACE actuator 与 IsaacLab API 保留，算法字段不另造一套。
 
-**第三轮：执行与验收审查。** 只检查计划能否实际执行，补充了 manifest/source hash、错维度拒绝、速度标签门禁、梯度/参数 delta 双重检查、checkpoint 确定性 continuation、NaN 故障注入、16/4096 环境 smoke 和部署无 AMP 依赖。任何 Gate A～C 失败都禁止长训。
+**第三轮：执行与验收审查。** 用真实 Isaac Sim 首轮、16/4096 环境 smoke、迁移和 GUI/Play 评估反复验证计划，实际提前抓到并修复了：270/225 历史帧不一致、705 维 Critic 的错误速度切片、父类 `__post_init__` 偷开 OnlineRMS、旧 optimizer 参数组不兼容、显式 checkpoint 被 latest 规则覆盖、`load_optimizer=0` 连带丢课程、AMP-Play 不必要加载专家 manifest 等问题。补充了错维度拒绝、梯度/参数 delta、终止帧故障注入、checkpoint 有限性和部署隔离测试。任何 Gate A～C 失败都禁止正式长训。
 
 三轮结论一致：优先复用 IsaacGym 实际代码语义，在当前 A1/PACE 项目上做最小适配；不复制未经验证的 IsaacLab 迁移实现，也不把当前 27 维门控原型直接升级为正式训练任务。
