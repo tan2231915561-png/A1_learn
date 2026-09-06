@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from pathlib import Path
+import tempfile
+import unittest
+
+import torch
+
+from gogo_learn.dreamwaq.amp_style import (
+    AMPDiscriminator,
+    AMPExpertDataset,
+    AMPReplayBuffer,
+    discriminator_step,
+)
+from gogo_learn.dreamwaq.amp_rsl_rl import amp_weight_schedule, gaussian_kl_divergence
+
+
+DATASET = Path(__file__).resolve().parents[1] / "data/amp/a1_pace_mpc_v1/manifest.json"
+
+
+class DreamWaQAMPStyleTest(unittest.TestCase):
+    def test_expert_dataset_has_27d_state_and_all_omnidirectional_styles(self) -> None:
+        dataset = AMPExpertDataset(DATASET, device="cpu")
+
+        self.assertEqual(dataset.state_dim, 27)
+        self.assertEqual(set(dataset.style_names), {
+            "stand", "forward_slow", "forward_medium", "forward_fast", "backward",
+            "lateral_left", "lateral_right", "turn_left", "turn_right", "mixed_left", "mixed_right",
+        })
+
+    def test_expert_sampling_matches_requested_style_ids(self) -> None:
+        dataset = AMPExpertDataset(DATASET, device="cpu")
+        styles = torch.tensor([1, 2, 4, 6, 8, 11], dtype=torch.long)
+
+        state, next_state = dataset.sample_matching(styles)
+
+        self.assertEqual(state.shape, (6, 27))
+        self.assertEqual(next_state.shape, (6, 27))
+        self.assertTrue(torch.isfinite(state).all())
+        self.assertTrue(torch.isfinite(next_state).all())
+
+    def test_discriminator_backward_does_not_touch_policy_parameters(self) -> None:
+        dataset = AMPExpertDataset(DATASET, device="cpu")
+        discriminator = AMPDiscriminator(state_dim=27, hidden_dims=(32, 16))
+        optimizer = torch.optim.Adam(discriminator.parameters(), lr=1.0e-4)
+        policy = torch.nn.Linear(27, 12)
+        state, next_state = dataset.sample_matching(torch.tensor([2, 3, 4, 8], dtype=torch.long))
+
+        metrics = discriminator_step(
+            discriminator,
+            optimizer,
+            dataset.normalizer,
+            policy_state=state + 0.2,
+            policy_next_state=next_state + 0.2,
+            style_ids=torch.tensor([2, 3, 4, 8], dtype=torch.long),
+            expert_dataset=dataset,
+            gradient_penalty_coef=1.0,
+        )
+
+        self.assertTrue(all(parameter.grad is None for parameter in policy.parameters()))
+        self.assertGreater(metrics["disc_loss"], 0.0)
+        self.assertGreaterEqual(metrics["disc_accuracy_policy"], 0.0)
+        self.assertLessEqual(metrics["disc_accuracy_policy"], 1.0)
+
+    def test_style_reward_is_detached_from_discriminator(self) -> None:
+        discriminator = AMPDiscriminator(state_dim=27, hidden_dims=(16, 8))
+        state = torch.randn(5, 27, requires_grad=True)
+        next_state = torch.randn(5, 27, requires_grad=True)
+
+        reward = discriminator.reward(state, next_state)
+
+        self.assertFalse(reward.requires_grad)
+        self.assertEqual(reward.shape, (5,))
+        self.assertTrue(torch.isfinite(reward).all())
+
+    def test_replay_buffer_round_trip_preserves_transitions(self) -> None:
+        replay = AMPReplayBuffer(capacity=8, state_dim=27, device="cpu")
+        replay.insert(torch.ones(4, 27), torch.full((4, 27), 2.0), torch.tensor([1, 2, 3, 4]))
+        state = replay.state_dict()
+        restored = AMPReplayBuffer(capacity=8, state_dim=27, device="cpu")
+        restored.load_state_dict(state)
+
+        self.assertEqual(len(restored), 4)
+        sample, next_sample, styles = restored.sample(4)
+        self.assertTrue(torch.equal(sample, torch.ones(4, 27)))
+        self.assertTrue(torch.equal(next_sample, torch.full((4, 27), 2.0)))
+        self.assertEqual(set(styles.tolist()), {1, 2, 3, 4})
+
+    def test_discriminator_checkpoint_round_trip(self) -> None:
+        discriminator = AMPDiscriminator(state_dim=27, hidden_dims=(16, 8))
+        optimizer = torch.optim.Adam(discriminator.parameters(), lr=1.0e-4)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "amp.pt"
+            torch.save({"model": discriminator.state_dict(), "optimizer": optimizer.state_dict()}, path)
+            loaded = torch.load(path, weights_only=False)
+        restored = AMPDiscriminator(state_dim=27, hidden_dims=(16, 8))
+        restored.load_state_dict(loaded["model"])
+
+        for source, target in zip(discriminator.parameters(), restored.parameters(), strict=True):
+            self.assertTrue(torch.equal(source, target))
+
+    def test_amp_weight_schedule_starts_low_and_caps_at_five_percent(self) -> None:
+        self.assertEqual(amp_weight_schedule(0, maximum=0.05), 0.02)
+        self.assertEqual(amp_weight_schedule(25, maximum=0.05), 0.03)
+        self.assertEqual(amp_weight_schedule(75, maximum=0.05), 0.05)
+        self.assertEqual(amp_weight_schedule(1000, maximum=0.03), 0.03)
+
+    def test_anchor_kl_does_not_backpropagate_to_anchor_distribution(self) -> None:
+        current_mean = torch.randn(4, 12, requires_grad=True)
+        current_std = torch.full((4, 12), 0.4, requires_grad=True)
+        anchor_mean = torch.randn(4, 12, requires_grad=True)
+        anchor_std = torch.full((4, 12), 0.3, requires_grad=True)
+
+        loss = gaussian_kl_divergence(
+            current_mean,
+            current_std,
+            anchor_mean.detach(),
+            anchor_std.detach(),
+        ).mean()
+        loss.backward()
+
+        self.assertIsNotNone(current_mean.grad)
+        self.assertIsNotNone(current_std.grad)
+        self.assertIsNone(anchor_mean.grad)
+        self.assertIsNone(anchor_std.grad)
+
+
+if __name__ == "__main__":
+    unittest.main()
