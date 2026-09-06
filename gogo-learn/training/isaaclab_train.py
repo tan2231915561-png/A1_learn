@@ -43,6 +43,27 @@ def _is_manifest_pace_dreamwaq_task(task: str | None) -> bool:
     return str(task or "").startswith("Gogo-A1-PACE-DreamWaQ-")
 
 
+def _verify_reference_rsl_runtime() -> None:
+    """拒绝用 RSL-RL 5.x 误启动只支持 3.0.1 配置的训练链路。"""
+    expected_root = os.environ.get("GOGO_RSL_RL_RUNTIME")
+    if not expected_root:
+        return
+    import importlib.metadata as metadata
+    import importlib.util
+
+    try:
+        version = metadata.version("rsl-rl-lib")
+    except metadata.PackageNotFoundError as exc:
+        raise RuntimeError("找不到 RSL-RL；请通过 runtime_control.ps1 设置参考 3.0.1 runtime") from exc
+    module_spec = importlib.util.find_spec("rsl_rl")
+    module_origin = "" if module_spec is None or module_spec.origin is None else str(module_spec.origin)
+    if version != "3.0.1" or str(Path(expected_root).resolve()).lower() not in module_origin.lower():
+        raise RuntimeError(
+            "DreamWaQ + AMP 需要参考 RSL-RL 3.0.1 runtime；"
+            f"当前 version={version!r}, module={module_origin!r}, expected_root={expected_root!r}"
+        )
+
+
 def _gogo_get_joint_pos_action_term(env):
     action_manager = env.unwrapped.action_manager
     try:
@@ -472,6 +493,7 @@ def _gogo_install_dog_servo_dc_action_model(env) -> None:
 
 
 if __name__ == "__main__":
+    _verify_reference_rsl_runtime()
     source = TRAIN_SCRIPT.read_text(encoding="utf-8")
     source = source.replace(
         "# PLACEHOLDER: Extension template (do not remove this comment)",

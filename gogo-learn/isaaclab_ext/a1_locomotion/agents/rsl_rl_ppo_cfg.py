@@ -44,19 +44,20 @@ class GogoDreamWaQPPOAlgorithmCfg(RslRlPpoAlgorithmCfg):
 
 @configclass
 class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
+    """参考 IsaacGym 的 AMP 参数；CENet 仍使用独立 optimizer。"""
+
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
         Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v1/manifest.json"
     )
-    amp_max_weight: float = 0.02
-    amp_anchor_kl_coef: float = 0.02
-    amp_discriminator_hidden_dims: list[int] = [128, 64]
-    amp_discriminator_lr: float = 2.0e-5
-    amp_replay_buffer_size: int = 100_000
-    amp_batch_size: int = 256
-    amp_discriminator_updates: int = 1
+    amp_reward_coef: float = 0.5
+    amp_discriminator_hidden_dims: list[int] = [1024, 512]
+    amp_discriminator_lr: float | None = None
+    amp_replay_buffer_size: int = 1_000_000
+    amp_batch_size: int = 4096
     amp_gradient_penalty_coef: float = 10.0
-    amp_instance_noise_std: float = 0.10
+    amp_instance_noise_std: float = 0.0
+    amp_time_step: float = 0.02
 
 
 @configclass
@@ -740,11 +741,37 @@ class GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg(
 
 @configclass
 class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg):
-    """低权重、门控式 DreamWaQ + AMP 微调 runner。"""
+    """参考 IsaacGym 的 DreamWaQ + AMP 联合训练 runner。"""
 
     class_name = "DreamWaQAMPOnPolicyRunner"
     experiment_name = "gogo_a1_pace_dreamwaq_amp_v0"
-    max_iterations = 100
+    max_iterations = 20_000
+    save_interval = 500
+    policy = GogoDreamWaQActorCriticCfg(
+        init_noise_std=1.0,
+        min_action_std=0.10,
+        max_action_std=2.0,
+        actor_obs_normalization=False,
+        critic_obs_normalization=False,
+        velocity_target_normalization=False,
+        actor_hidden_dims=[512, 256, 128],
+        critic_hidden_dims=[512, 256, 128],
+        activation="elu",
+        # Reference observation group 展开为 6 帧：CENet 使用前 5 帧，Actor
+        # 将第 6 帧作为当前观测。
+        history_length=5,
+        history_includes_current=True,
+        current_obs_dim=45,
+        velocity_dim=3,
+        context_dim=16,
+        history_obs_group="policy",
+        velocity_target_group="velocity_target",
+        critic_velocity_slice=None,
+        actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+        actor_cenet_mode="deterministic",
+        cenet_sample_velocity=False,
+        detach_cenet_for_actor=True,
+    )
     algorithm = GogoDreamWaQAMPAlgorithmCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
@@ -759,9 +786,10 @@ class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainP
         desired_kl=0.01,
         max_grad_norm=1.0,
         cenet_estimation_coef=1.0,
-        cenet_reconstruction_coef=0.25,
-        cenet_kl_beta=0.02,
-        adaboot=True,
+        cenet_reconstruction_coef=1.0,
+        cenet_kl_beta=1.0,
+        cenet_reconstruction_target="current",
+        adaboot=False,
     )
 
 

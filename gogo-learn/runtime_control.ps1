@@ -42,6 +42,10 @@ function Set-RuntimeEnvironment {
     $env:GOGO_A1_LATENCY_MODEL = '0'
     $env:GOGO_SKIP_EXPORT = '1'
     $runtime = Join-Path $Dependencies 'runtime\rsl_rl_3_0_1'
+    if (-not (Test-Path (Join-Path $runtime 'rsl_rl\__init__.py'))) {
+        throw "Reference RSL-RL runtime is missing: $runtime"
+    }
+    $env:GOGO_RSL_RL_RUNTIME = $runtime
     $paceSource = Join-Path $env:A1_PACE_REPOSITORY_ROOT 'source\pace_sim2real'
     $env:PYTHONPATH = "$runtime;$paceSource;$PSScriptRoot;$env:ISAACLAB_PATH\scripts\reinforcement_learning\rsl_rl"
 }
@@ -145,11 +149,11 @@ function Stop-OwnedTree([string]$ScriptPath) {
 function Wait-ForMarker([System.Diagnostics.Process]$Process, [string]$LogPath, [string]$Marker, [int]$TimeoutSeconds) {
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if ($Process.HasExited) { return $false }
         if (Test-Path $LogPath) {
             $match = Select-String -Path $LogPath -SimpleMatch $Marker -Quiet
             if ($match) { return $true }
         }
+        if ($Process.HasExited) { return $false }
         Start-Sleep -Milliseconds 500
     }
     return $false
@@ -163,7 +167,6 @@ function Wait-ForHeartbeatAdvance(
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $firstStep = $null
     while ((Get-Date) -lt $deadline) {
-        if ($Process.HasExited) { return -1 }
         if (Test-Path $LogPath) {
             $latest = Select-String -Path $LogPath -Pattern 'GOGO_GUI_HEARTBEAT step=(\d+)' | Select-Object -Last 1
             if ($latest -and $latest.Line -match 'GOGO_GUI_HEARTBEAT step=(\d+)') {
@@ -172,6 +175,7 @@ function Wait-ForHeartbeatAdvance(
                 elseif ($step -gt $firstStep) { return $step }
             }
         }
+        if ($Process.HasExited) { return -1 }
         Start-Sleep -Milliseconds 250
     }
     return -1

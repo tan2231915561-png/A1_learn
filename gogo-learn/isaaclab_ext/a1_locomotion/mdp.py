@@ -2000,6 +2000,33 @@ def finite_base_height_l2(
     return torch.where(finite_counts > 0, penalty, torch.zeros_like(penalty))
 
 
+def amp_base_height(
+    env,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("height_scanner"),
+) -> torch.Tensor:
+    """返回 AMP 状态使用的 terrain-relative base height（形状为 ``N x 1``）。
+
+    参考 IsaacGym 的 `_get_base_heights()` 用局部地形采样估计机身离地高度。
+    IsaacLab 射线未命中时会产生 ``inf``，这里仅对有限命中点求均值；整行都
+    无效时退回 root 高度，保证不会把无效传感器值送入 PPO/CENet。
+    """
+    asset = env.scene[asset_cfg.name]
+    root_z = asset.data.root_pos_w[:, 2]
+    try:
+        sensor = env.scene[sensor_cfg.name]
+        ray_z = sensor.data.ray_hits_w[..., 2]
+    except (KeyError, AttributeError):
+        return root_z.unsqueeze(-1)
+
+    finite_mask = torch.isfinite(ray_z)
+    finite_count = finite_mask.sum(dim=-1)
+    terrain_sum = torch.where(finite_mask, ray_z, torch.zeros_like(ray_z)).sum(dim=-1)
+    terrain_mean = terrain_sum / finite_count.clamp_min(1)
+    result = torch.where(finite_count > 0, root_z - terrain_mean, root_z)
+    return result.unsqueeze(-1)
+
+
 def action_smoothness_l2(env) -> torch.Tensor:
     """Second-order action smoothness penalty."""
     current_action = env.action_manager.action

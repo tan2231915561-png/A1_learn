@@ -241,6 +241,7 @@ class DreamWaQPPO(PPO):
 
             extra_losses = self.extra_policy_losses(
                 obs_batch=obs_batch[:original_batch_size],
+                next_obs_batch=next_obs_batch[:original_batch_size],
                 current_mean=mu_batch,
                 current_std=sigma_batch,
                 privileged_velocity=(None if privileged_velocity is None else privileged_velocity[:original_batch_size]),
@@ -467,13 +468,14 @@ class DreamWaQPPO(PPO):
         self,
         *,
         obs_batch,
+        next_obs_batch,
         current_mean: torch.Tensor,
         current_std: torch.Tensor,
         privileged_velocity: torch.Tensor | None,
         use_estimator_mask: torch.Tensor | None,
     ) -> dict[str, torch.Tensor]:
         """Hook for policy-only regularizers; base DreamWaQ has none."""
-        del obs_batch, current_mean, current_std, privileged_velocity, use_estimator_mask
+        del obs_batch, next_obs_batch, current_mean, current_std, privileged_velocity, use_estimator_mask
         return {}
 
     def _adapt_learning_rate(

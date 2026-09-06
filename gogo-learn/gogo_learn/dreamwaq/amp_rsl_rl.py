@@ -1,26 +1,29 @@
-"""Gated AMP integration for the existing DreamWaQ PPO implementation."""
+"""按参考 IsaacGym 语义接入 DreamWaQ+AMP。"""
 
 from __future__ import annotations
 
-import copy
 import hashlib
 from pathlib import Path
 from typing import Any
 
 import torch
 
-from rsl_rl.runners import OnPolicyRunner
-
-from .amp_style import AMPDiscriminator, AMPExpertDataset, AMPReplayBuffer, discriminator_step
+from .amp_contract import AMP_STATE_DIM, replace_terminal_next_state
+from .amp_style import (
+    AMPDiscriminator,
+    AMPExpertDataset,
+    AMPReplayBuffer,
+    AMPStateNormalizer,
+    amp_discriminator_mse_loss,
+)
 from .rsl_rl import DreamWaQPPO
+from .runner import DreamWaQOnPolicyRunner
 
 
 def amp_weight_schedule(update_count: int, *, maximum: float) -> float:
-    if int(update_count) < 25:
-        return min(0.02, float(maximum))
-    if int(update_count) < 75:
-        return min(0.03, float(maximum))
-    return min(0.05, float(maximum))
+    """保留旧接口；Reference AMP 使用固定 ``amp_reward_coef``，不使用门控日程。"""
+    del update_count
+    return float(maximum)
 
 
 def gaussian_kl_divergence(
@@ -29,11 +32,13 @@ def gaussian_kl_divergence(
     anchor_mean: torch.Tensor,
     anchor_std: torch.Tensor,
 ) -> torch.Tensor:
+    """兼容旧实验的高斯 KL 工具；Reference AMP 主路径不调用它。"""
     current_std = current_std.clamp(min=1.0e-5)
     anchor_std = anchor_std.clamp(min=1.0e-5)
     return torch.sum(
         torch.log(anchor_std / current_std)
-        + (torch.square(current_std) + torch.square(current_mean - anchor_mean)) / (2.0 * torch.square(anchor_std))
+        + (torch.square(current_std) + torch.square(current_mean - anchor_mean))
+        / (2.0 * torch.square(anchor_std))
         - 0.5,
         dim=-1,
     )
@@ -48,212 +53,252 @@ def _sha256(path: Path) -> str:
 
 
 class DreamWaQAMPPPO(DreamWaQPPO):
-    """DreamWaQ PPO with gated, detached AMP rewards and an independent discriminator optimizer."""
+    """DreamWaQ PPO 与参考 AMP 判别器的联合更新。
+
+    Actor/Critic/判别器共用 RL optimizer；CENet 仍由独立的
+    ``cenet_optimizer`` 更新。这与参考 IsaacGym 的 ``PPO_DreamWaQ_AMP``
+    参数所有权一致，同时保留当前工程对 CENet 梯度隔离的数值保护。
+    """
 
     def __init__(
         self,
         *args: Any,
         amp_manifest_path: str,
-        amp_max_weight: float = 0.05,
-        amp_anchor_kl_coef: float = 0.02,
-        amp_discriminator_hidden_dims: tuple[int, ...] | list[int] = (128, 64),
-        amp_discriminator_lr: float = 2.0e-5,
-        amp_replay_buffer_size: int = 100_000,
+        amp_reward_coef: float = 0.5,
+        amp_discriminator_hidden_dims: tuple[int, ...] | list[int] = (1024, 512),
+        amp_discriminator_lr: float | None = None,
+        amp_replay_buffer_size: int = 1_000_000,
         amp_batch_size: int = 256,
-        amp_discriminator_updates: int = 1,
         amp_gradient_penalty_coef: float = 10.0,
-        amp_instance_noise_std: float = 0.10,
+        amp_instance_noise_std: float = 0.0,
+        amp_time_step: float = 0.02,
         **kwargs: Any,
     ) -> None:
+        # 兼容旧配置中已经删除的门控/anchor 参数，但不再让它们改变训练。
+        for deprecated in (
+            "amp_max_weight",
+            "amp_anchor_kl_coef",
+            "amp_discriminator_updates",
+        ):
+            kwargs.pop(deprecated, None)
         super().__init__(*args, **kwargs)
+
         self.amp_manifest_path = Path(amp_manifest_path).resolve()
         if not self.amp_manifest_path.is_file():
             raise ValueError(f"AMP manifest does not exist: {self.amp_manifest_path}")
         self.amp_manifest_sha256 = _sha256(self.amp_manifest_path)
+        self.amp_reward_coef = float(amp_reward_coef)
+        self.amp_time_step = float(amp_time_step)
+        if self.amp_reward_coef < 0.0 or self.amp_time_step <= 0.0:
+            raise ValueError("amp_reward_coef must be non-negative and amp_time_step must be positive")
+
         self.amp_dataset = AMPExpertDataset(self.amp_manifest_path, device=self.device)
-        self.amp_normalizer = self.amp_dataset.normalizer.to(self.device)
+        if self.amp_dataset.state_dim != AMP_STATE_DIM:
+            raise ValueError(
+                f"AMP dataset state width {self.amp_dataset.state_dim} does not match {AMP_STATE_DIM}"
+            )
+        self.amp_normalizer: AMPStateNormalizer = self.amp_dataset.normalizer.to(self.device)
         self.amp_discriminator = AMPDiscriminator(
-            state_dim=self.amp_dataset.state_dim,
+            state_dim=AMP_STATE_DIM,
             hidden_dims=tuple(amp_discriminator_hidden_dims),
         ).to(self.device)
-        self.amp_optimizer = torch.optim.Adam(
-            self.amp_discriminator.parameters(),
-            lr=float(amp_discriminator_lr),
-            weight_decay=1.0e-4,
+
+        # Reference uses one Adam for actor/critic/std/discriminator. The optional
+        # discriminator LR is accepted only for old configs and must equal PPO LR.
+        if amp_discriminator_lr is not None and abs(float(amp_discriminator_lr) - float(self.learning_rate)) > 1.0e-12:
+            raise ValueError("Reference AMP requires discriminator and PPO to share one learning rate")
+        self._rl_parameters.extend(self.amp_discriminator.parameters())
+        discriminator_parameter_count = sum(1 for _ in self.amp_discriminator.parameters())
+        rl_parameters = self._rl_parameters[:-discriminator_parameter_count]
+        discriminator_layers = list(self.amp_discriminator.net.children())
+        trunk_parameters = [parameter for layer in discriminator_layers[:-1] for parameter in layer.parameters()]
+        head_parameters = list(discriminator_layers[-1].parameters())
+        self.optimizer = torch.optim.Adam(
+            [
+                {"params": rl_parameters, "name": "actor_critic"},
+                {"params": trunk_parameters, "weight_decay": 1.0e-4, "name": "amp_trunk"},
+                {"params": head_parameters, "weight_decay": 1.0e-2, "name": "amp_head"},
+            ],
+            lr=self.learning_rate,
         )
+
         self.amp_replay = AMPReplayBuffer(
             capacity=int(amp_replay_buffer_size),
-            state_dim=self.amp_dataset.state_dim,
+            state_dim=AMP_STATE_DIM,
             device=self.device,
         )
-        self.amp_max_weight = float(amp_max_weight)
-        self.amp_anchor_kl_coef = float(amp_anchor_kl_coef)
         self.amp_batch_size = int(amp_batch_size)
-        self.amp_discriminator_updates = int(amp_discriminator_updates)
+        if self.amp_batch_size <= 0:
+            raise ValueError("amp_batch_size must be positive")
         self.amp_gradient_penalty_coef = float(amp_gradient_penalty_coef)
         self.amp_instance_noise_std = float(amp_instance_noise_std)
         self.amp_update_count = 0
-        self.anchor_policy = None
-        self._amp_current_state = None
-        self._amp_current_style = None
-        self._amp_current_gate = None
-        self._amp_last_reward_raw = 0.0
-        self._amp_last_reward_weighted = 0.0
-        self._amp_last_gate_fraction = 0.0
-
-    def set_anchor_from_current_policy(self) -> None:
-        self.anchor_policy = copy.deepcopy(self.policy).to(self.device).eval()
-        self.anchor_policy.requires_grad_(False)
+        self._amp_current_state: torch.Tensor | None = None
+        self._amp_last_reward = 0.0
+        self._amp_last_discriminator_loss = 0.0
+        self._amp_last_discriminator_classification = 0.0
+        self._amp_last_discriminator_grad_penalty = 0.0
 
     def act(self, obs):
-        self._amp_current_state = obs["amp_state"].detach()
-        self._amp_current_style = obs["amp_style"].reshape(-1).to(dtype=torch.long).detach()
-        self._amp_current_gate = obs["amp_gate"].reshape(-1).detach()
+        state = obs["amp_state"].detach()
+        if state.shape[-1] != AMP_STATE_DIM:
+            raise ValueError(f"environment AMP state must be {AMP_STATE_DIM}D, got {tuple(state.shape)}")
+        if not bool(torch.isfinite(state).all()):
+            raise FloatingPointError("environment AMP state contains NaN/Inf")
+        self._amp_current_state = state
         return super().act(obs)
+
+    def _terminal_corrected_next_state(self, obs, dones, extras) -> torch.Tensor:
+        if self._amp_current_state is None:
+            raise RuntimeError("AMP act() must be called before process_env_step()")
+        next_state = obs["amp_state"].detach()
+        done_mask = dones.reshape(-1).to(dtype=torch.bool, device=next_state.device)
+        terminal_state = extras.get("amp_terminal_state") if extras is not None else None
+        terminal_mask = extras.get("amp_terminal_mask") if extras is not None else None
+        if terminal_state is None or terminal_mask is None:
+            if bool(done_mask.any()):
+                raise RuntimeError("AMP environment did not provide pre-reset terminal state for a done transition")
+            return next_state
+        terminal_state = terminal_state.to(device=next_state.device, dtype=next_state.dtype)
+        terminal_mask = terminal_mask.to(device=next_state.device, dtype=torch.bool).reshape(-1)
+        if bool(torch.any(done_mask & ~terminal_mask)):
+            raise RuntimeError("AMP terminal buffer is missing at least one terminated environment")
+        return replace_terminal_next_state(next_state, terminal_state, done_mask)
 
     def process_env_step(self, obs, rewards, dones, extras):
         if self._amp_current_state is None:
             raise RuntimeError("AMP act() must be called before process_env_step()")
-        next_state = obs["amp_state"].detach()
-        done_mask = dones.reshape(-1).to(dtype=torch.bool)
-        valid_gate = self._amp_current_gate * (~done_mask).to(dtype=self._amp_current_gate.dtype)
-        raw_style_reward = self.amp_discriminator.reward(
+        next_state = self._terminal_corrected_next_state(obs, dones, extras)
+        raw_reward = self.amp_discriminator.reward(
             self._amp_current_state,
             next_state,
             self.amp_normalizer,
+            amp_reward_coef=self.amp_reward_coef,
+            time_step=self.amp_time_step,
         )
-        weight = amp_weight_schedule(self.amp_update_count, maximum=self.amp_max_weight)
-        weighted = float(weight) * valid_gate * raw_style_reward
-        valid = valid_gate > 0.0
-        if valid.any():
-            self.amp_replay.insert(
-                self._amp_current_state[valid],
-                next_state[valid],
-                self._amp_current_style[valid],
-            )
-        self._amp_last_reward_raw = float(raw_style_reward[valid].mean().item()) if valid.any() else 0.0
-        self._amp_last_reward_weighted = float(weighted.mean().item())
-        self._amp_last_gate_fraction = float(valid.float().mean().item())
-        super().process_env_step(obs, rewards + weighted, dones, extras)
+        if not bool(torch.isfinite(raw_reward).all()):
+            raise FloatingPointError("AMP reward contains NaN/Inf")
+        self._amp_last_reward = float(raw_reward.mean().item())
 
-    def update(self) -> dict[str, float]:
-        disc_metrics = {
-            "amp_disc_loss": 0.0,
-            "amp_disc_classification": 0.0,
-            "amp_disc_grad_penalty": 0.0,
-            "amp_disc_accuracy_policy": 0.0,
-            "amp_disc_accuracy_expert": 0.0,
+        # Reference stores every policy transition, including terminal rows.
+        replay_styles = torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device)
+        self.amp_replay.insert(self._amp_current_state, next_state, replay_styles)
+
+        corrected_obs = obs.clone()
+        corrected_obs["amp_state"] = next_state
+        super().process_env_step(corrected_obs, rewards + raw_reward, dones, extras)
+
+    def _amp_training_loss(
+        self,
+        policy_state: torch.Tensor,
+        policy_next_state: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict[str, float]]:
+        policy_state = policy_state.detach()
+        policy_next_state = policy_next_state.detach()
+        expert_state, expert_next_state = self.amp_dataset.sample_random(policy_state.shape[0])
+        policy_state_n = self.amp_normalizer(policy_state)
+        policy_next_n = self.amp_normalizer(policy_next_state)
+        expert_state_n = self.amp_normalizer(expert_state)
+        expert_next_n = self.amp_normalizer(expert_next_state)
+        if self.amp_instance_noise_std > 0.0:
+            noise = float(self.amp_instance_noise_std)
+            policy_state_n = policy_state_n + noise * torch.randn_like(policy_state_n)
+            policy_next_n = policy_next_n + noise * torch.randn_like(policy_next_n)
+            expert_state_n = expert_state_n + noise * torch.randn_like(expert_state_n)
+            expert_next_n = expert_next_n + noise * torch.randn_like(expert_next_n)
+
+        policy_logits = self.amp_discriminator.logits(policy_state_n, policy_next_n)
+        expert_transition = torch.cat((expert_state_n, expert_next_n), dim=-1).detach().requires_grad_(True)
+        expert_logits = self.amp_discriminator.net(expert_transition).squeeze(-1)
+        classification = amp_discriminator_mse_loss(policy_logits, expert_logits)
+        gradient = torch.autograd.grad(expert_logits.sum(), expert_transition, create_graph=True)[0]
+        grad_penalty = torch.square(gradient.norm(2, dim=1)).mean()
+        loss = classification + self.amp_gradient_penalty_coef * grad_penalty
+        metrics = {
+            "amp_discriminator": float(loss.detach().item()),
+            "amp_discriminator_classification": float(classification.detach().item()),
+            "amp_discriminator_grad_penalty": float(grad_penalty.detach().item()),
+            "amp_discriminator_policy_mean": float(policy_logits.detach().mean().item()),
+            "amp_discriminator_expert_mean": float(expert_logits.detach().mean().item()),
         }
-        updates = 0
-        if len(self.amp_replay) >= min(self.amp_batch_size, 64):
-            for _ in range(self.amp_discriminator_updates):
-                state, next_state, styles = self.amp_replay.sample(self.amp_batch_size)
-                result = discriminator_step(
-                    self.amp_discriminator,
-                    self.amp_optimizer,
-                    self.amp_normalizer,
-                    policy_state=state,
-                    policy_next_state=next_state,
-                    style_ids=styles,
-                    expert_dataset=self.amp_dataset,
-                    gradient_penalty_coef=self.amp_gradient_penalty_coef,
-                    instance_noise_std=self.amp_instance_noise_std,
-                )
-                for key, value in result.items():
-                    disc_metrics[f"amp_{key}"] += value
-                updates += 1
-        if updates:
-            for key in disc_metrics:
-                disc_metrics[key] /= updates
-        loss_dict = super().update()
-        loss_dict.update(disc_metrics)
-        loss_dict.update(
-            {
-                "amp_style_reward_raw": self._amp_last_reward_raw,
-                "amp_style_reward_weighted": self._amp_last_reward_weighted,
-                "amp_gate_fraction": self._amp_last_gate_fraction,
-                "amp_lambda": amp_weight_schedule(self.amp_update_count, maximum=self.amp_max_weight),
-            }
-        )
-        self.amp_update_count += 1
-        return loss_dict
+        return loss, metrics
 
     def extra_policy_losses(
         self,
         *,
         obs_batch,
+        next_obs_batch,
         current_mean: torch.Tensor,
         current_std: torch.Tensor,
         privileged_velocity: torch.Tensor | None,
         use_estimator_mask: torch.Tensor | None,
     ) -> dict[str, torch.Tensor]:
-        if self.anchor_policy is None or self.amp_anchor_kl_coef <= 0.0:
-            return {}
-        with torch.no_grad():
-            anchor_mean = self.anchor_policy.compute_action_mean(
-                obs_batch,
-                deterministic_cenet=True,
-                privileged_velocity=privileged_velocity,
-                use_estimator_mask=use_estimator_mask,
-            )
-            self.anchor_policy._update_distribution(anchor_mean)
-            anchor_std = self.anchor_policy.action_std
-        raw_kl = gaussian_kl_divergence(current_mean, current_std, anchor_mean, anchor_std).mean()
-        return {"amp_anchor_kl": float(self.amp_anchor_kl_coef) * raw_kl}
+        del current_mean, current_std, privileged_velocity, use_estimator_mask
+        if len(self.amp_replay) >= min(self.amp_batch_size, 1):
+            policy_state, policy_next_state, _ = self.amp_replay.sample(self.amp_batch_size)
+        else:
+            policy_state = obs_batch["amp_state"]
+            policy_next_state = next_obs_batch["amp_state"]
+        loss, metrics = self._amp_training_loss(policy_state, policy_next_state)
+        self._amp_last_discriminator_loss = metrics["amp_discriminator"]
+        self._amp_last_discriminator_classification = metrics["amp_discriminator_classification"]
+        self._amp_last_discriminator_grad_penalty = metrics["amp_discriminator_grad_penalty"]
+        return {"amp_discriminator": loss}
+
+    def update(self) -> dict[str, float]:
+        loss_dict = super().update()
+        loss_dict.update(
+            {
+                "amp_reward": self._amp_last_reward,
+                "amp_discriminator_classification": self._amp_last_discriminator_classification,
+                "amp_discriminator_grad_penalty": self._amp_last_discriminator_grad_penalty,
+                "amp_lambda": self.amp_reward_coef,
+            }
+        )
+        self.amp_update_count += 1
+        return loss_dict
 
     def amp_state_dict(self) -> dict:
         return {
+            "amp_state_contract": "dof_pos+base_lin_vel+base_ang_vel+dof_vel+base_height",
+            "amp_state_dim": AMP_STATE_DIM,
             "amp_discriminator_state_dict": self.amp_discriminator.state_dict(),
-            "amp_optimizer_state_dict": self.amp_optimizer.state_dict(),
             "amp_normalizer_state_dict": self.amp_normalizer.state_dict(),
-            "amp_replay_state": self.amp_replay.state_dict(),
-            "amp_anchor_state_dict": None if self.anchor_policy is None else self.anchor_policy.state_dict(),
             "amp_update_count": self.amp_update_count,
             "amp_manifest_sha256": self.amp_manifest_sha256,
+            "amp_replay_size": len(self.amp_replay),
         }
 
     def load_amp_state_dict(self, state: dict) -> None:
-        if state["amp_manifest_sha256"] != self.amp_manifest_sha256:
+        if state.get("amp_manifest_sha256") != self.amp_manifest_sha256:
             raise ValueError("AMP manifest hash does not match checkpoint")
+        if int(state.get("amp_state_dim", 0)) != AMP_STATE_DIM:
+            raise ValueError("AMP checkpoint state width is not 31")
         self.amp_discriminator.load_state_dict(state["amp_discriminator_state_dict"])
-        self.amp_optimizer.load_state_dict(state["amp_optimizer_state_dict"])
         self.amp_normalizer.load_state_dict(state["amp_normalizer_state_dict"])
-        self.amp_replay.load_state_dict(state["amp_replay_state"])
-        self.set_anchor_from_current_policy()
-        if state.get("amp_anchor_state_dict") is not None:
-            self.anchor_policy.load_state_dict(state["amp_anchor_state_dict"])
-        self.amp_update_count = int(state["amp_update_count"])
+        self.amp_update_count = int(state.get("amp_update_count", 0))
 
 
-class DreamWaQAMPOnPolicyRunner(OnPolicyRunner):
-    """OnPolicyRunner that persists the AMP discriminator and frozen anchor."""
+class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
+    """保存 DreamWaQ 的 CENet/课程状态以及 AMP 判别器状态。"""
 
     alg: DreamWaQAMPPPO
 
     def save(self, path: str, infos=None):
-        saved = {
-            "model_state_dict": self.alg.policy.state_dict(),
-            "optimizer_state_dict": self.alg.optimizer.state_dict(),
-            "iter": self.current_learning_iteration,
-            "infos": infos,
-        }
+        # 复用 DreamWaQ runner 的 optimizer/CENet/terrain 保存合同。
+        super().save(path, infos)
+        saved = torch.load(path, weights_only=False, map_location="cpu")
         saved.update(self.alg.amp_state_dict())
         torch.save(saved, path)
-        if hasattr(self, "logger_type") and self.logger_type in ["neptune", "wandb"]:
-            self.writer.save_model(path, self.current_learning_iteration)
 
     def load(self, path: str, load_optimizer: bool = True, map_location: str | None = None):
         loaded = torch.load(path, weights_only=False, map_location=map_location)
-        resumed = self.alg.policy.load_state_dict(loaded["model_state_dict"])
-        if load_optimizer and resumed:
-            self.alg.optimizer.load_state_dict(loaded["optimizer_state_dict"])
+        result = super().load(path, load_optimizer=load_optimizer, map_location=map_location)
         if "amp_discriminator_state_dict" in loaded:
             self.alg.load_amp_state_dict(loaded)
         else:
-            self.alg.set_anchor_from_current_policy()
-        if resumed:
-            self.current_learning_iteration = int(loaded["iter"])
-        return loaded.get("infos")
+            print("[WARNING] Checkpoint has no AMP discriminator state; using a fresh discriminator.", flush=True)
+        return result
 
 
 __all__ = [

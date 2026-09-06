@@ -78,6 +78,8 @@ class AMPExpertDataset:
         self.style_names = tuple(name for name in STYLE_NAMES[1:] if manifest["styles"].get(name))
         self.transitions: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         all_states = []
+        all_transition_states = []
+        all_transition_next_states = []
         for style_name in self.style_names:
             style_id = STYLE_TO_ID[style_name]
             states_for_style = []
@@ -90,10 +92,14 @@ class AMPExpertDataset:
                 states_for_style.append(state[:-1])
                 next_for_style.append(state[1:])
                 all_states.extend((state[:-1], state[1:]))
+                all_transition_states.append(state[:-1])
+                all_transition_next_states.append(state[1:])
             self.transitions[style_id] = (torch.cat(states_for_style), torch.cat(next_for_style))
         if not self.transitions:
             raise ValueError("AMP dataset contains no transitions")
         stacked = torch.cat(all_states)
+        self._all_states = torch.cat(all_transition_states)
+        self._all_next_states = torch.cat(all_transition_next_states)
         self.state_dim = int(stacked.shape[1])
         self.normalizer = AMPStateNormalizer(stacked.mean(dim=0), stacked.std(dim=0, unbiased=False))
 
@@ -111,14 +117,53 @@ class AMPExpertDataset:
             next_states[mask] = source_next[indices]
         return states, next_states
 
+    def sample_random(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """按所有专家帧统一采样，不按命令风格门控。"""
+        count = int(batch_size)
+        if count <= 0:
+            raise ValueError("batch_size must be positive")
+        indices = torch.randint(0, self._all_states.shape[0], (count,), device=self.device)
+        return self._all_states[indices], self._all_next_states[indices]
+
+
+def amp_reward_from_logits(
+    logits: torch.Tensor,
+    *,
+    amp_reward_coef: float = 0.5,
+    time_step: float = 0.02,
+) -> torch.Tensor:
+    """参考 IsaacGym 的二次 AMP reward：`dt * coef * [1-(D-1)^2/4]_+`。"""
+    if not isinstance(logits, torch.Tensor):
+        raise TypeError("logits must be a torch.Tensor")
+    if not torch.isfinite(logits).all():
+        raise ValueError("AMP discriminator logits must be finite")
+    if float(time_step) <= 0.0 or float(amp_reward_coef) < 0.0:
+        raise ValueError("time_step must be positive and amp_reward_coef must be non-negative")
+    return float(time_step) * float(amp_reward_coef) * torch.clamp(
+        1.0 - 0.25 * torch.square(logits - 1.0), min=0.0
+    )
+
+
+def amp_discriminator_mse_loss(
+    policy_logits: torch.Tensor,
+    expert_logits: torch.Tensor,
+) -> torch.Tensor:
+    """参考实现的判别器目标：policy=-1，expert=+1。"""
+    if policy_logits.shape != expert_logits.shape:
+        raise ValueError("policy and expert logits must have the same shape")
+    return 0.5 * (
+        F.mse_loss(policy_logits, -torch.ones_like(policy_logits))
+        + F.mse_loss(expert_logits, torch.ones_like(expert_logits))
+    )
+
 
 class AMPDiscriminator(nn.Module):
-    def __init__(self, *, state_dim: int = 31, hidden_dims: tuple[int, ...] = (128, 64)) -> None:
+    def __init__(self, *, state_dim: int = 31, hidden_dims: tuple[int, ...] = (1024, 512)) -> None:
         super().__init__()
         layers: list[nn.Module] = []
         current = int(state_dim) * 2
         for hidden in hidden_dims:
-            layers.extend((nn.Linear(current, int(hidden)), nn.ELU()))
+            layers.extend((nn.Linear(current, int(hidden)), nn.LeakyReLU()))
             current = int(hidden)
         layers.append(nn.Linear(current, 1))
         self.net = nn.Sequential(*layers)
@@ -135,11 +180,18 @@ class AMPDiscriminator(nn.Module):
         state: torch.Tensor,
         next_state: torch.Tensor,
         normalizer: AMPStateNormalizer | None = None,
+        *,
+        amp_reward_coef: float = 0.5,
+        time_step: float = 0.02,
     ) -> torch.Tensor:
         if normalizer is not None:
             state = normalizer(state)
             next_state = normalizer(next_state)
-        return F.softplus(self.logits(state, next_state)).clamp(max=5.0).detach()
+        return amp_reward_from_logits(
+            self.logits(state, next_state),
+            amp_reward_coef=amp_reward_coef,
+            time_step=time_step,
+        ).detach()
 
 
 class AMPReplayBuffer:
@@ -162,12 +214,23 @@ class AMPReplayBuffer:
         style_ids = style_ids.detach().to(self.device, dtype=torch.long).reshape(-1)
         if state.shape != next_state.shape or state.shape != (style_ids.numel(), self.state_dim):
             raise ValueError("AMP replay transition shapes do not match")
-        for index in range(state.shape[0]):
-            self.states[self.position].copy_(state[index])
-            self.next_states[self.position].copy_(next_state[index])
-            self.styles[self.position] = style_ids[index]
-            self.position = (self.position + 1) % self.capacity
-            self.size = min(self.size + 1, self.capacity)
+        if not torch.isfinite(state).all() or not torch.isfinite(next_state).all():
+            raise ValueError("AMP replay transitions must be finite")
+        count = int(state.shape[0])
+        if count == 0:
+            return
+        # 保留最新 capacity 条，避免一次 rollout 大于环形缓冲区时产生越界。
+        if count > self.capacity:
+            state = state[-self.capacity :]
+            next_state = next_state[-self.capacity :]
+            style_ids = style_ids[-self.capacity :]
+            count = self.capacity
+        indices = (torch.arange(count, device=self.device) + self.position) % self.capacity
+        self.states.index_copy_(0, indices, state)
+        self.next_states.index_copy_(0, indices, next_state)
+        self.styles.index_copy_(0, indices, style_ids)
+        self.position = (self.position + count) % self.capacity
+        self.size = min(self.size + count, self.capacity)
 
     def sample(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if self.size == 0:
@@ -212,32 +275,30 @@ def discriminator_step(
     expert_state, expert_next = expert_dataset.sample_matching(style_ids)
     policy_state = normalizer(policy_state.detach())
     policy_next_state = normalizer(policy_next_state.detach())
-    expert_state = normalizer(expert_state.detach()).requires_grad_(True)
-    expert_next = normalizer(expert_next.detach()).requires_grad_(True)
+    expert_state = normalizer(expert_state.detach())
+    expert_next = normalizer(expert_next.detach())
     if instance_noise_std > 0.0:
         policy_state = policy_state + float(instance_noise_std) * torch.randn_like(policy_state)
         policy_next_state = policy_next_state + float(instance_noise_std) * torch.randn_like(policy_next_state)
         expert_state = expert_state + float(instance_noise_std) * torch.randn_like(expert_state)
         expert_next = expert_next + float(instance_noise_std) * torch.randn_like(expert_next)
     policy_logits = discriminator.logits(policy_state, policy_next_state)
-    expert_logits = discriminator.logits(expert_state, expert_next)
-    policy_target = torch.full_like(policy_logits, 0.2)
-    expert_target = torch.full_like(expert_logits, 0.8)
-    classification = F.binary_cross_entropy_with_logits(policy_logits, policy_target)
-    classification += F.binary_cross_entropy_with_logits(expert_logits, expert_target)
+    expert_transition = torch.cat((expert_state, expert_next), dim=-1).detach().requires_grad_(True)
+    expert_logits = discriminator.net(expert_transition).squeeze(-1)
+    classification = amp_discriminator_mse_loss(policy_logits, expert_logits)
     gradients = torch.autograd.grad(
         expert_logits.sum(),
-        (expert_state, expert_next),
+        expert_transition,
         create_graph=True,
     )
-    grad_penalty = sum(torch.square(gradient).sum(dim=1).mean() for gradient in gradients)
+    grad_penalty = torch.square(gradients[0].norm(2, dim=1)).mean()
     loss = classification + float(gradient_penalty_coef) * grad_penalty
     optimizer.zero_grad()
     loss.backward()
     optimizer.step()
     with torch.no_grad():
-        policy_accuracy = (torch.sigmoid(policy_logits) < 0.5).float().mean()
-        expert_accuracy = (torch.sigmoid(expert_logits) >= 0.5).float().mean()
+        policy_accuracy = (policy_logits < 0.0).float().mean()
+        expert_accuracy = (expert_logits >= 0.0).float().mean()
     return {
         "disc_loss": float(loss.detach().item()),
         "disc_classification": float(classification.detach().item()),
@@ -254,5 +315,7 @@ __all__ = [
     "AMPStateNormalizer",
     "STYLE_NAMES",
     "STYLE_TO_ID",
+    "amp_discriminator_mse_loss",
+    "amp_reward_from_logits",
     "discriminator_step",
 ]

@@ -99,6 +99,25 @@ class DreamWaQAMPStyleTest(unittest.TestCase):
         self.assertTrue(torch.equal(next_sample, torch.full((4, 31), 2.0)))
         self.assertEqual(set(styles.tolist()), {1, 2, 3, 4})
 
+    def test_replay_buffer_vectorized_ring_overwrites_oldest_rows(self) -> None:
+        replay = AMPReplayBuffer(capacity=4, state_dim=31, device="cpu")
+        replay.insert(
+            torch.arange(6, dtype=torch.float32).unsqueeze(-1).expand(6, 31),
+            torch.ones(6, 31),
+            torch.arange(6),
+        )
+
+        self.assertEqual(len(replay), 4)
+        self.assertEqual(replay.position, 0)
+        self.assertEqual(set(replay.styles.tolist()), {2, 3, 4, 5})
+
+    def test_replay_buffer_rejects_nonfinite_transitions(self) -> None:
+        replay = AMPReplayBuffer(capacity=4, state_dim=31, device="cpu")
+        state = torch.zeros(1, 31)
+        state[0, 0] = float("inf")
+        with self.assertRaisesRegex(ValueError, "finite"):
+            replay.insert(state, torch.zeros(1, 31), torch.zeros(1, dtype=torch.long))
+
     def test_discriminator_checkpoint_round_trip(self) -> None:
         discriminator = AMPDiscriminator(state_dim=31, hidden_dims=(16, 8))
         optimizer = torch.optim.Adam(discriminator.parameters(), lr=1.0e-4)
@@ -112,11 +131,9 @@ class DreamWaQAMPStyleTest(unittest.TestCase):
         for source, target in zip(discriminator.parameters(), restored.parameters(), strict=True):
             self.assertTrue(torch.equal(source, target))
 
-    def test_amp_weight_schedule_starts_low_and_caps_at_five_percent(self) -> None:
-        self.assertEqual(amp_weight_schedule(0, maximum=0.05), 0.02)
-        self.assertEqual(amp_weight_schedule(25, maximum=0.05), 0.03)
-        self.assertEqual(amp_weight_schedule(75, maximum=0.05), 0.05)
-        self.assertEqual(amp_weight_schedule(1000, maximum=0.03), 0.03)
+    def test_amp_weight_schedule_is_a_compatibility_alias_for_fixed_reference_coef(self) -> None:
+        self.assertEqual(amp_weight_schedule(0, maximum=0.5), 0.5)
+        self.assertEqual(amp_weight_schedule(1000, maximum=0.5), 0.5)
 
     def test_anchor_kl_does_not_backpropagate_to_anchor_distribution(self) -> None:
         current_mean = torch.randn(4, 12, requires_grad=True)
