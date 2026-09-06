@@ -95,13 +95,13 @@ function Resolve-LatestAmpCheckpoint {
 
 function Resolve-RequestedCheckpoint([string]$Requested) {
     if (-not $Requested -or $Requested -eq 'latest') {
+        if ($Task -match 'AMP') { return Resolve-LatestAmpCheckpoint }
         if ($Task -match 'Reference') { return Resolve-LatestReferenceCheckpoint }
         return Resolve-LatestMinimalCheckpoint
     }
     if ($Requested -eq 'latest-reference') { return Resolve-LatestReferenceCheckpoint }
     if ($Requested -eq 'latest-minimal') { return Resolve-LatestMinimalCheckpoint }
     if ($Requested -eq 'latest-amp') { return Resolve-LatestAmpCheckpoint }
-    if ($Task -match 'AMP') { return Resolve-LatestAmpCheckpoint }
     if ($Requested -eq 'latest-flat-start') { return Resolve-LatestFlatStartCheckpoint }
     return [IO.Path]::GetFullPath($Requested)
 }

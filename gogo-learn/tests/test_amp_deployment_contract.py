@@ -32,6 +32,11 @@ class AmpDeploymentContractTest(unittest.TestCase):
         self.assertIn("Resolve-LatestAmpCheckpoint", source)
         self.assertIn("if ($Task -match 'AMP')", source)
 
+    def test_explicit_checkpoint_is_not_overridden_by_task_default(self) -> None:
+        source = (REPO_ROOT / "runtime_control.ps1").read_text(encoding="utf-8")
+        resolver = source.split("function Resolve-RequestedCheckpoint", 1)[1].split("function Get-ProcessTree", 1)[0]
+        self.assertGreater(resolver.rfind("return [IO.Path]::GetFullPath($Requested)"), resolver.rfind("if ($Task -match 'AMP')"))
+
     def test_amp_gui_launcher_is_repository_relative(self) -> None:
         source = (REPO_ROOT.parent / "run_latest_dreamwaq_amp_gui.cmd").read_text(encoding="utf-8")
         self.assertIn("Gogo-A1-PACE-DreamWaQ-AMP-Play-v0", source)
