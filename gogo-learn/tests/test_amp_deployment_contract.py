@@ -32,6 +32,12 @@ class AmpDeploymentContractTest(unittest.TestCase):
         self.assertIn("Resolve-LatestAmpCheckpoint", source)
         self.assertIn("if ($Task -match 'AMP')", source)
 
+    def test_amp_gui_launcher_is_repository_relative(self) -> None:
+        source = (REPO_ROOT.parent / "run_latest_dreamwaq_amp_gui.cmd").read_text(encoding="utf-8")
+        self.assertIn("Gogo-A1-PACE-DreamWaQ-AMP-Play-v0", source)
+        self.assertIn("latest-amp", source)
+        self.assertNotIn("C:\\Users\\", source)
+
 
 if __name__ == "__main__":
     unittest.main()
