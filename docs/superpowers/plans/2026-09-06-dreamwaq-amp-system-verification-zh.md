@@ -245,3 +245,13 @@ VAE optimizer = CENet/VAE
 - 参考配置中声明但没有实际调用的 reference initialization 不应被误认为已实现。
 - 参考代码的 checkpoint 不完整之处需要在 A1 中补强，并通过确定性恢复测试证明。
 - 在 Gate A～C 全部通过前，不启动长训；当前 27 维门控原型只能作为独立消融。
+
+## 8. 三轮审查记录
+
+**第一轮：参考源码事实审查。** 只检查参考项目 IsaacGym 实际被调用的文件，确认 AMP 输入为 31 维、transition 为 62 维、判别器使用 MSE/二次 reward、RL optimizer 与 VAE optimizer 的归属，以及 terminal state 在 reset 前保存。同时发现 `reference_state_initialization` 只出现在配置中，`reset_idx()` 没有调用，不能把它当作已实现行为。
+
+**第二轮：A1 接口审查。** 只检查当前项目的 `DreamWaQActorCritic`、`DreamWaQPPO`、storage、ManagerBasedRLEnv 和 AMP 原型，确认需要改动 27 维状态、post-reset next state、AMP runner 继承、CENet/课程恢复和配置串线。A1 的 PACE actuator 与 IsaacLab API 保留，算法字段不另造一套。
+
+**第三轮：执行与验收审查。** 只检查计划能否实际执行，补充了 manifest/source hash、错维度拒绝、速度标签门禁、梯度/参数 delta 双重检查、checkpoint 确定性 continuation、NaN 故障注入、16/4096 环境 smoke 和部署无 AMP 依赖。任何 Gate A～C 失败都禁止长训。
+
+三轮结论一致：优先复用 IsaacGym 实际代码语义，在当前 A1/PACE 项目上做最小适配；不复制未经验证的 IsaacLab 迁移实现，也不把当前 27 维门控原型直接升级为正式训练任务。
