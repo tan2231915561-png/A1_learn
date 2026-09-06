@@ -8,6 +8,8 @@ import torch
 
 from gogo_learn.dreamwaq.evaluation_metrics import (
     com_to_support_center_body_xy,
+    first_episode_body_displacement,
+    first_episode_valid_mask,
     foot_stance_widths_body_yaw,
     load_fractions,
     load_weighted_support_center_xy,
@@ -41,6 +43,22 @@ class DreamWaQEvaluationMetricsTest(unittest.TestCase):
         self.assertIn("world_vx_mean", evaluator)
         self.assertIn("body_integrated_displacement", evaluator)
         self.assertIn("integrated_forward_body_mean", evaluator)
+        self.assertIn("integrated_lateral_body_abs_mean", evaluator)
+        self.assertIn("first_episode_valid_mask", evaluator)
+        self.assertIn("first_episode_body_displacement", evaluator)
+
+    def test_evaluator_reports_structured_summary_and_posture_metrics(self) -> None:
+        evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('parser.add_argument("--summary-json"', evaluator)
+        self.assertIn("root_rpy_samples", evaluator)
+        self.assertIn('"base_roll_abs_mean_rad"', evaluator)
+        self.assertIn('"base_roll_abs_p95_rad"', evaluator)
+        self.assertIn('"base_pitch_abs_mean_rad"', evaluator)
+        self.assertIn('"base_pitch_abs_p95_rad"', evaluator)
+        self.assertIn("json.dumps(summary", evaluator)
 
     def test_evaluator_excludes_nonfinite_terminal_rewards_from_summary(self) -> None:
         evaluator = (Path(__file__).resolve().parents[1] / "training/evaluate_dreamwaq_locomotion.py").read_text(
@@ -72,8 +90,8 @@ class DreamWaQEvaluationMetricsTest(unittest.TestCase):
         )
         self.assertIn("validate_body_masses(body_masses)", evaluator)
         self.assertIn("validate_masses=False", evaluator)
-        self.assertIn("metric_sample_valid = ~done_flat", evaluator)
-        self.assertIn("metric_sample_valid_samples.append", evaluator)
+        self.assertIn("metric_sample_valid_values = first_episode_valid_mask", evaluator)
+        self.assertIn("done_samples.append", evaluator)
         self.assertIn("masked_tensor_mean(", evaluator)
         self.assertNotIn("all(torch.isfinite", evaluator)
         self.assertIn('"foot_vertical_load_mean_n"', evaluator)
@@ -243,6 +261,55 @@ class DreamWaQEvaluationMetricsTest(unittest.TestCase):
 
         self.assertTrue(torch.isfinite(mean).all())
         self.assertFalse(bool(has_valid.item()))
+
+    def test_first_episode_mask_excludes_terminal_and_all_post_reset_samples(self) -> None:
+        dones = torch.tensor(
+            [
+                [False, False, True],
+                [True, False, False],
+                [False, False, False],
+                [False, True, False],
+            ]
+        )
+
+        valid = first_episode_valid_mask(dones)
+
+        expected = torch.tensor(
+            [
+                [True, True, False],
+                [False, True, False],
+                [False, True, False],
+                [False, False, False],
+            ]
+        )
+        self.assertTrue(torch.equal(valid, expected))
+
+    def test_first_episode_displacement_ignores_post_reset_motion_and_uses_initial_yaw(self) -> None:
+        world_velocity = torch.tensor(
+            [
+                [[0.0, 1.0], [1.0, 0.0]],
+                [[100.0, 100.0], [1.0, 0.0]],
+                [[-100.0, -100.0], [1.0, 0.0]],
+            ]
+        )
+        valid = torch.tensor(
+            [
+                [True, True],
+                [False, True],
+                [False, True],
+            ]
+        )
+        initial_yaw = torch.tensor([math.pi / 2.0, 0.0])
+
+        displacement = first_episode_body_displacement(
+            world_velocity,
+            valid,
+            step_dt=0.1,
+            initial_yaw=initial_yaw,
+        )
+
+        self.assertTrue(torch.allclose(displacement[0], torch.tensor([0.1, 0.0]), atol=1.0e-6))
+        self.assertTrue(torch.allclose(displacement[1], torch.tensor([0.3, 0.0]), atol=1.0e-6))
 
     def test_load_fraction_mean_excludes_invalid_support_samples(self) -> None:
         fractions = torch.tensor(
