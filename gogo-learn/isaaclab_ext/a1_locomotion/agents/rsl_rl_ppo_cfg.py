@@ -800,7 +800,7 @@ class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainP
         self.policy.actor_obs_normalization = False
         self.policy.critic_obs_normalization = False
         self.policy.velocity_target_normalization = False
-        self.policy.cenet_decoder_hidden_dims = [64, 128]
+        self.policy.cenet_decoder_hidden_dims = [128, 128]
         self.policy.history_length = 5
         self.policy.history_includes_current = True
         self.policy.velocity_target_group = "velocity_target"

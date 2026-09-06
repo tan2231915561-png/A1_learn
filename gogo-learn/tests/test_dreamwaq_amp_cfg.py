@@ -104,7 +104,7 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertFalse(cfg.policy.actor_obs_normalization)
         self.assertFalse(cfg.policy.critic_obs_normalization)
         self.assertFalse(cfg.policy.velocity_target_normalization)
-        self.assertEqual(cfg.policy.cenet_decoder_hidden_dims, [64, 128])
+        self.assertEqual(cfg.policy.cenet_decoder_hidden_dims, [128, 128])
 
     def test_amp_observation_groups_have_the_speed_agnostic_contract(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPEnvCfg()
