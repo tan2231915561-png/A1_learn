@@ -29,7 +29,8 @@ $TrainScript = Join-Path $PSScriptRoot 'training\isaaclab_train.py'
 $MinimalExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_minimal_from_scratch_v0'
 $FlatStartExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_flat_start_online_rms_detached_v0'
 $ReferenceExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_reference_v0'
-$AmpExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_amp_v0'
+$AmpExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_amp_continuation_v0'
+$AmpReferenceExperimentRoot = Join-Path $Root 'logs\rsl_rl\gogo_a1_pace_dreamwaq_amp_v0'
 $Dependencies = 'D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813'
 
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
@@ -93,8 +94,13 @@ function Resolve-LatestAmpCheckpoint {
     return Resolve-LatestCheckpoint $AmpExperimentRoot
 }
 
+function Resolve-LatestAmpReferenceCheckpoint {
+    return Resolve-LatestCheckpoint $AmpReferenceExperimentRoot
+}
+
 function Resolve-RequestedCheckpoint([string]$Requested) {
     if (-not $Requested -or $Requested -eq 'latest') {
+        if ($Task -match 'AMP-Reference') { return Resolve-LatestAmpReferenceCheckpoint }
         if ($Task -match 'AMP') { return Resolve-LatestAmpCheckpoint }
         if ($Task -match 'Reference') { return Resolve-LatestReferenceCheckpoint }
         return Resolve-LatestMinimalCheckpoint
@@ -102,6 +108,7 @@ function Resolve-RequestedCheckpoint([string]$Requested) {
     if ($Requested -eq 'latest-reference') { return Resolve-LatestReferenceCheckpoint }
     if ($Requested -eq 'latest-minimal') { return Resolve-LatestMinimalCheckpoint }
     if ($Requested -eq 'latest-amp') { return Resolve-LatestAmpCheckpoint }
+    if ($Requested -eq 'latest-amp-reference') { return Resolve-LatestAmpReferenceCheckpoint }
     if ($Requested -eq 'latest-flat-start') { return Resolve-LatestFlatStartCheckpoint }
     return [IO.Path]::GetFullPath($Requested)
 }

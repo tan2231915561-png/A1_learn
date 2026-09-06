@@ -810,6 +810,75 @@ class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainP
 
 
 @configclass
+class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
+    GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PPORunnerCfg
+):
+    """默认 A1 AMP 训练：复用已有 MixedTerrain DreamWaQ 网络作为起点。"""
+
+    class_name = "DreamWaQAMPOnPolicyRunner"
+    experiment_name = "gogo_a1_pace_dreamwaq_amp_continuation_v0"
+    max_iterations = 20_000
+    save_interval = 500
+    policy = GogoDreamWaQActorCriticCfg(
+        init_noise_std=0.6,
+        min_action_std=0.10,
+        max_action_std=2.0,
+        actor_obs_normalization=True,
+        critic_obs_normalization=True,
+        velocity_target_normalization=True,
+        actor_hidden_dims=[512, 256, 128],
+        critic_hidden_dims=[512, 256, 128],
+        activation="elu",
+        history_length=5,
+        history_includes_current=False,
+        current_obs_dim=45,
+        velocity_dim=3,
+        context_dim=16,
+        history_obs_group="policy",
+        critic_velocity_slice=(45, 48),
+        actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+        actor_cenet_mode="deterministic",
+        cenet_sample_velocity=False,
+        cenet_decoder_hidden_dims=[64, 128],
+        detach_cenet_for_actor=True,
+    )
+    algorithm = GogoDreamWaQAMPAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        cenet_learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        cenet_estimation_coef=1.0,
+        cenet_reconstruction_coef=1.0,
+        cenet_kl_beta=1.0,
+        cenet_reconstruction_target="current",
+        adaboot=False,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.policy.init_noise_std = 0.6
+        self.policy.actor_obs_normalization = True
+        self.policy.critic_obs_normalization = True
+        self.policy.velocity_target_normalization = True
+        self.policy.history_length = 5
+        self.policy.history_includes_current = False
+        self.policy.critic_velocity_slice = (45, 48)
+        self.policy.velocity_target_group = None
+        self.policy.cenet_decoder_hidden_dims = [64, 128]
+        self.policy.detach_cenet_for_actor = True
+        self.algorithm.adaboot = False
+
+
+@configclass
 class GogoA1PaceDreamWaQReferencePPORunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainPPORunnerCfg):
     """稳定起点：低探索噪声、确定性 CENet，并逐步启用真实速度引导。"""
 
@@ -881,6 +950,40 @@ class GogoA1PaceDreamWaQAMPPlayRunnerCfg(GogoA1PaceDreamWaQAMPRunnerCfg):
 
     class_name = "DreamWaQOnPolicyRunner"
     experiment_name = "gogo_a1_pace_dreamwaq_amp_play_v0"
+    algorithm = GogoDreamWaQPPOAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        cenet_learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+        cenet_estimation_coef=1.0,
+        cenet_reconstruction_coef=1.0,
+        cenet_kl_beta=1.0,
+        cenet_reconstruction_target="current",
+        adaboot=False,
+    )
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.algorithm.adaboot = False
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg(
+    GogoA1PaceDreamWaQAMPContinuationRunnerCfg
+):
+    """Continuation AMP checkpoint 的纯 DreamWaQ 推理 runner。"""
+
+    class_name = "DreamWaQOnPolicyRunner"
+    experiment_name = "gogo_a1_pace_dreamwaq_amp_continuation_play_v0"
     algorithm = GogoDreamWaQPPOAlgorithmCfg(
         value_loss_coef=1.0,
         use_clipped_value_loss=True,

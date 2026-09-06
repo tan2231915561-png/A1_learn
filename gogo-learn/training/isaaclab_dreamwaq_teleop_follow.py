@@ -266,7 +266,11 @@ def resolve_task(value: str | None, checkpoint: Path) -> str:
         return args_cli.task
     if value == "latest-open" or f"/{OPEN_EXPERIMENT}/" in checkpoint.as_posix():
         return OPEN_TASK
-    if "gogo_a1_pace_dreamwaq_amp_v0" in checkpoint.as_posix():
+    checkpoint_text = checkpoint.as_posix()
+    if "gogo_a1_pace_dreamwaq_amp_continuation_v0" in checkpoint_text:
+        return "Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"
+    if "gogo_a1_pace_dreamwaq_amp_v0" in checkpoint_text:
+        return "Gogo-A1-PACE-DreamWaQ-AMP-Reference-Play-v0"
         return "Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"
     return args_cli.task
 

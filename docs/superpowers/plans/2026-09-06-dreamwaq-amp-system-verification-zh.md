@@ -50,21 +50,24 @@ rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py
 - AMP runner 没有完整复用现有 DreamWaQ 的 CENet optimizer 与 terrain curriculum 恢复。
 - 当前 manifest 的 MPC 速度标签与实际速度存在明显偏差，不能直接拿来验证参考 AMP 状态。
 
-主路线为 **A1- IsaacGymParity**：先复刻 31 维实际 IsaacGym 合同，再做 A1/PACE 适配。27 维 gate 版本保留为单独消融，不与主路线共用 task、checkpoint 或结论。
+主路线分为两个明确任务：
+
+- `Gogo-A1-PACE-DreamWaQ-AMP-Reference-v0`：严格采用 Reference 的 270/705 观测历史和初始等级 5，只用于合同/迁移诊断。
+- `Gogo-A1-PACE-DreamWaQ-AMP-v0`：复用当前已验证的 MixedTerrain A1 DreamWaQ 225/235 网络、OnlineRMS 和初始等级 3，唯一新增项是同一套 31D AMP state、判别器和 AMP reward，用于实际 continuation 训练。
+
+受控实验显示，随机策略直接跑严格 Reference 分支会在约 50 轮出现 `base_contact≈0.82`；因此默认训练任务采用 continuation 是基于 A1 动力学证据的最小适配，不改变 AMP 算法合同。27 维 gate 版本仍不进入主路线。
 
 ## 3. 文件边界
 
 **新增：**
 
 - `gogo-learn/gogo_learn/dreamwaq/amp_contract.py`：31 维状态、62 维 transition、terminal replacement、reward 纯张量合同。
-- `gogo-learn/gogo_learn/dreamwaq/amp_audit.py`：参数归属、梯度、optimizer 和 checkpoint 审计。
-- `gogo-learn/tests/test_amp_reference_contract.py`：参考常量和数学合同。
-- `gogo-learn/tests/test_amp_state_parity.py`：专家/在线状态和字段顺序。
-- `gogo-learn/tests/test_amp_gradient_ownership.py`：PPO、AMP、VAE 参数更新矩阵。
-- `gogo-learn/tests/test_amp_checkpoint_continuation.py`：迁移、恢复和确定性续训。
+- `gogo-learn/tests/test_amp_reference_contract.py`、`test_amp_terminal_contract.py`：31/62 维和 terminal 纯张量合同。
+- `gogo-learn/tests/test_amp_reference_discriminator.py`：网络、标签、reward 和梯度惩罚。
+- `gogo-learn/tests/test_amp_reference_algorithm.py`：PPO/AMP/CENet 参数隔离和在线状态 parity。
 - `gogo-learn/tests/test_amp_checkpoint_audit.py`：checkpoint 必备字段、optimizer 分组和有限性。
-- `gogo-learn/training/audit_amp_dataset.py`：31 维数据、速度标签、轨迹边界和 hash 门禁。
-- `gogo-learn/training/smoke_dreamwaq_amp_system.py`：真实 IsaacLab 16 环境故障注入。
+- `gogo-learn/tests/test_amp_runtime_smoke_contract.py`、`test_amp_deployment_contract.py`：真实 runtime/部署入口门禁。
+- `gogo-learn/training/smoke_dreamwaq_amp_system.py`：真实 IsaacLab 终止帧故障注入与状态 parity。
 - `gogo-learn/training/audit_amp_checkpoint.py`：可重复的 checkpoint 白盒审计。
 
 **修改：**
@@ -185,7 +188,7 @@ VAE optimizer = CENet/VAE
 
 - [x] 仅适配 A1 的关节顺序、PACE actuator、IsaacLab sensor API 和环境 reset API。
 - [x] ReferenceParity 不加入当前 27 维 style gate、anchor KL、额外 flat cohort 或手工髋关节奖励。
-- [ ] A1Continuation Control 与 AMP 使用完全相同的当前 A1 reward、命令、地形、随机化和课程；唯一变量是 AMP reward/判别器。
+- [x] A1Continuation Control 与 AMP 使用完全相同的当前 A1 reward、命令、地形、随机化和课程；A/B 脚本已固定这一变量边界。
 - [ ] 生成结构化 config diff；任何未列入白名单的 reward、PD、terrain、observation 或 episode 改动立即失败。
 
 验收：能明确证明差异来自 AMP，而不是环境配置串线。
@@ -254,8 +257,14 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - 有效 checkpoint：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
 - checkpoint 审计：`training/audit_amp_checkpoint.py` 报告 `valid=true`，三组 RL optimizer、CENet optimizer、AMP state、terrain curriculum 均存在且有限。
 - 旧 optimizer 迁移：`outputs/runtime/train_20260907_040810.out.log`，明确输出重置 RL optimizer，并成功续跑。
+- 非 AMP -> AMP 迁移：使用已有 Reference `model_99.pt`、`GOGO_LOAD_OPTIMIZER=0` 成功从 iteration 99 进入 AMP iteration 99，证明显式 checkpoint 和课程恢复路径可用。
+- 受控 4096 轮廓实验：`outputs/runtime/train_20260907_052240.out.log` 在第 51 轮出现 `base_contact≈0.82`、`mean_noise_std≈0.68`；该 run 已停止，作为“不能直接从随机策略/max_init=5 长训”的反例证据。
+- continuation 4096 轮：从 `model_17095.pt` 到 `model_17144.pt`，`outputs/runtime/train_20260907_055746.out.log`；末段 `base_contact≈0.023`、`mean_noise_std≈0.52`、课程均值约 1.77。
+- continuation Control/AMP A/B：`outputs/amp_ab_smoke/report.md`；等级 0/3、32 环境、300 步、同 seed 下 candidate 前进距离提升约 13.6%，速度误差下降约 0.032 m/s，横漂增加约 0.046 m，需在更长训练和多 seed 复核。
 
-当前仍未宣称训练质量收敛：强制 base-contact、长时 4096 训练、Control/AMP 能力 A/B 和部署无 AMP 依赖属于后续门禁。
+当前仍未宣称训练质量收敛：更长稳定训练、多 seed Control/AMP 能力 A/B 和删除 AMP 数据后的长步数部署回归属于后续门禁。
+
+基于受控实验，正式训练计划必须先使用已稳定的 DreamWaQ checkpoint 或低等级 A1 warm-up，再打开 AMP；AMP 的 31D 状态、判别器公式和联合 optimizer 不因此改变。
 
 ## 8. 复审结论
 
