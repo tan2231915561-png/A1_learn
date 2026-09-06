@@ -138,7 +138,12 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_last_discriminator_loss = 0.0
         self._amp_last_discriminator_classification = 0.0
         self._amp_last_discriminator_grad_penalty = 0.0
-        self._amp_metric_sums = {"classification": 0.0, "grad_penalty": 0.0}
+        self._amp_metric_sums = {
+            "classification": 0.0,
+            "grad_penalty": 0.0,
+            "policy_mean": 0.0,
+            "expert_mean": 0.0,
+        }
         self._amp_metric_count = 0
 
     def act(self, obs):
@@ -247,11 +252,18 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_last_discriminator_grad_penalty = metrics["amp_discriminator_grad_penalty"]
         self._amp_metric_sums["classification"] += metrics["amp_discriminator_classification"]
         self._amp_metric_sums["grad_penalty"] += metrics["amp_discriminator_grad_penalty"]
+        self._amp_metric_sums["policy_mean"] += metrics["amp_discriminator_policy_mean"]
+        self._amp_metric_sums["expert_mean"] += metrics["amp_discriminator_expert_mean"]
         self._amp_metric_count += 1
         return {"amp_discriminator": loss}
 
     def update(self) -> dict[str, float]:
-        self._amp_metric_sums = {"classification": 0.0, "grad_penalty": 0.0}
+        self._amp_metric_sums = {
+            "classification": 0.0,
+            "grad_penalty": 0.0,
+            "policy_mean": 0.0,
+            "expert_mean": 0.0,
+        }
         self._amp_metric_count = 0
         loss_dict = super().update()
         count = max(self._amp_metric_count, 1)
@@ -260,6 +272,8 @@ class DreamWaQAMPPPO(DreamWaQPPO):
                 "amp_reward": self._amp_last_reward,
                 "amp_discriminator_classification": self._amp_metric_sums["classification"] / count,
                 "amp_discriminator_grad_penalty": self._amp_metric_sums["grad_penalty"] / count,
+                "amp_discriminator_policy_mean": self._amp_metric_sums["policy_mean"] / count,
+                "amp_discriminator_expert_mean": self._amp_metric_sums["expert_mean"] / count,
                 "amp_lambda": self.amp_reward_coef,
             }
         )

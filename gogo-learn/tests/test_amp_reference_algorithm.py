@@ -143,6 +143,8 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         self.assertGreater(disc_delta, 0.0)
         self.assertGreater(cenet_delta, 0.0)
         self.assertTrue(torch.isfinite(torch.tensor(list(losses.values()))).all())
+        self.assertIn("amp_discriminator_policy_mean", losses)
+        self.assertIn("amp_discriminator_expert_mean", losses)
         cenet_ids = {id(parameter) for parameter in algorithm._cenet_parameters}
         optimizer_ids = {id(parameter) for group in algorithm.optimizer.param_groups for parameter in group["params"]}
         self.assertTrue(cenet_ids.isdisjoint(optimizer_ids))
