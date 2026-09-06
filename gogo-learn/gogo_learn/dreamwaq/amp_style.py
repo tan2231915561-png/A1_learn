@@ -229,6 +229,10 @@ class AMPReplayBuffer:
     def __len__(self) -> int:
         return self.size
 
+    def clear(self) -> None:
+        self.size = 0
+        self.position = 0
+
     def insert(self, state: torch.Tensor, next_state: torch.Tensor, style_ids: torch.Tensor) -> None:
         state = state.detach().to(self.device)
         next_state = next_state.detach().to(self.device)

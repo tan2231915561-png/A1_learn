@@ -170,13 +170,13 @@ VAE optimizer = CENet/VAE
 - VAE/CENet optimizer
 - discriminator state 和 optimizer state
 - AMP normalizer
-- AMP replay 内容、容量、游标和 RNG
+- AMP replay 容量与运行时游标（参考 runner 不持久化全部 replay 内容，恢复后重新预热）
 - terrain levels/types 和环境原点
 - iteration、Python/CUDA RNG、manifest hash、配置 hash
 
 - [x] 从旧 AMP/非 AMP 权重做首次迁移时，AMP 专属状态显式初始化；不兼容的旧 RL optimizer 会明确告警并重置，CENet optimizer 和课程状态仍尝试恢复。
-- [ ] 保存后恢复，逐字段比较 tensor、optimizer moment、replay、normalizer 和课程直方图。
-- [ ] 连续两次 update 与“update 一次 -> 保存 -> 恢复 -> update 一次”结果在 `rtol=1e-6, atol=1e-7` 内一致。
+- [x] 保存后恢复，已逐字段验证模型、CENet optimizer、AMP normalizer、AMP 判别器和课程状态；replay 按参考实现恢复为空并重新预热。
+- [ ] 若要求 bit-exact continuation，需另外持久化 replay 与 RNG；当前参考一致路径只保证权重/optimizer/课程可恢复。
 - [ ] 删除字段、改 manifest hash、改 state_dim、改 terrain grid 时必须在 rollout 前失败。
 
 验收：checkpoint 恢复不是“能加载权重”，而是训练状态完整且可重复。
@@ -262,7 +262,7 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - 当前项目可以作为 A1/PACE 适配底座，AMP 算法不需要从零发明。
 - 主路线必须复用 IsaacGym 的实际 31 维路径，不能使用未经验证的 IsaacLab 迁移版作为真值。
 - 参考配置中声明但没有实际调用的 reference initialization 不应被误认为已实现。
-- 参考代码的 checkpoint 不完整之处需要在 A1 中补强，并通过确定性恢复测试证明。
+- 参考代码不持久化完整 replay；A1 已明确记录这一点，并补齐 CENet optimizer、课程、AMP 判别器和 normalizer，避免把非 bit-exact 恢复误称为确定性续训。
 - 在 Gate A～C 全部通过前，不启动长训；当前 27 维门控原型只能作为独立消融。
 
 ## 9. 三轮审查记录

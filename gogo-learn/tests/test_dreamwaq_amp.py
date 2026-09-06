@@ -118,6 +118,13 @@ class DreamWaQAMPStyleTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "finite"):
             replay.insert(state, torch.zeros(1, 31), torch.zeros(1, dtype=torch.long))
 
+    def test_replay_buffer_clear_resets_ring_cursor(self) -> None:
+        replay = AMPReplayBuffer(capacity=4, state_dim=31, device="cpu")
+        replay.insert(torch.ones(2, 31), torch.ones(2, 31), torch.zeros(2, dtype=torch.long))
+        replay.clear()
+        self.assertEqual(len(replay), 0)
+        self.assertEqual(replay.position, 0)
+
     def test_discriminator_checkpoint_round_trip(self) -> None:
         discriminator = AMPDiscriminator(state_dim=31, hidden_dims=(16, 8))
         optimizer = torch.optim.Adam(discriminator.parameters(), lr=1.0e-4)

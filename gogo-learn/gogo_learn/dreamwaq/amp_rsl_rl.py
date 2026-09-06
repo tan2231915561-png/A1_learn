@@ -284,6 +284,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             raise ValueError("AMP checkpoint state width is not 31")
         self.amp_discriminator.load_state_dict(state["amp_discriminator_state_dict"])
         self.amp_normalizer.load_state_dict(state["amp_normalizer_state_dict"])
+        self.amp_replay.clear()
         self.amp_update_count = int(state.get("amp_update_count", 0))
 
 
