@@ -163,7 +163,7 @@ class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
         gogo_mdp.terrain_levels_vel_public_init_guard(env, torch.arange(num_envs))
 
         self.assertEqual(updates["move_up"].tolist(), [True, False, False, False, False])
-        self.assertEqual(updates["move_down"].tolist(), [False, True, True, False, False])
+        self.assertEqual(updates["move_down"].tolist(), [False, True, False, False, False])
 
     def test_moving_hip_deviation_is_disabled_from_terrain_level_two(self) -> None:
         joint_pos = torch.tensor([[0.2, -0.1]] * 5)

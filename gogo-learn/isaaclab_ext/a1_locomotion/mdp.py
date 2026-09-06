@@ -1579,8 +1579,8 @@ def terrain_levels_vel_public_init_guard(
     root states and incorrectly advance every environment by one level.
 
     A completed translational episode advances only after safely crossing half a terrain
-    tile. Any non-timeout termination moves down, while successful pure-yaw and standing
-    episodes leave terrain difficulty unchanged.
+    tile. Any non-timeout termination moves down. All other safe timeouts leave terrain
+    difficulty unchanged, avoiding false downgrades when commands change mid-episode.
     """
     terrain = env.scene.terrain
     terrain_levels = getattr(terrain, "terrain_levels", None)
@@ -1605,9 +1605,7 @@ def terrain_levels_vel_public_init_guard(
         & translating
         & (distance > terrain.cfg.terrain_generator.size[0] / 2)
     )
-    insufficient_progress = distance < command_speed * env.max_episode_length_s * 0.5
-    move_down = terminated | (timed_out & translating & insufficient_progress)
-    move_down &= ~move_up
+    move_down = terminated
     terrain.update_env_origins(env_ids, move_up, move_down)
     return torch.mean(terrain.terrain_levels.float())
 
