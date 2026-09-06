@@ -16,6 +16,12 @@ class DreamWaQOnPolicyRunner(OnPolicyRunner):
     _TERRAIN_STATE_KEY = "terrain_curriculum_state"
     _LEGACY_TERRAIN_MEAN_ENV = "GOGO_TERRAIN_CURRICULUM_RESUME_MEAN"
 
+    def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        randomize_episode_lengths = init_at_random_ep_len and not getattr(
+            self, "_resumed_from_checkpoint", False
+        )
+        return super().learn(num_learning_iterations, randomize_episode_lengths)
+
     def _terrain_curriculum(self):
         env = getattr(self, "env", None)
         base_env = getattr(env, "unwrapped", None)
@@ -169,6 +175,7 @@ class DreamWaQOnPolicyRunner(OnPolicyRunner):
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            self._resumed_from_checkpoint = True
             if load_optimizer:
                 self._restore_terrain_curriculum(loaded_dict)
         return loaded_dict.get("infos")

@@ -254,6 +254,28 @@ class DreamWaQModelTest(unittest.TestCase):
         finally:
             path.unlink(missing_ok=True)
 
+    def test_dreamwaq_resume_does_not_randomize_initial_episode_lengths(self) -> None:
+        from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner, OnPolicyRunner
+
+        runner = DreamWaQOnPolicyRunner.__new__(DreamWaQOnPolicyRunner)
+        runner._resumed_from_checkpoint = True
+
+        with patch.object(OnPolicyRunner, "learn", return_value=None) as base_learn:
+            runner.learn(num_learning_iterations=10, init_at_random_ep_len=True)
+
+        base_learn.assert_called_once_with(10, False)
+
+    def test_dreamwaq_fresh_training_keeps_randomized_initial_episode_lengths(self) -> None:
+        from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner, OnPolicyRunner
+
+        runner = DreamWaQOnPolicyRunner.__new__(DreamWaQOnPolicyRunner)
+        runner._resumed_from_checkpoint = False
+
+        with patch.object(OnPolicyRunner, "learn", return_value=None) as base_learn:
+            runner.learn(num_learning_iterations=10, init_at_random_ep_len=True)
+
+        base_learn.assert_called_once_with(10, True)
+
     def test_model_998_checkpoint_contract(self) -> None:
         from training.validate_a1_pace_dreamwaq import validate_checkpoint
 

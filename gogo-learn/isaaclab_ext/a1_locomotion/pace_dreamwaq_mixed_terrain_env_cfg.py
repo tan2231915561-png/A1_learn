@@ -45,9 +45,14 @@ def _apply_public_mixed_terrain(cfg, *, play: bool) -> None:
     cfg.rewards.dof_pos_limits = RewTerm(func=velocity_mdp.joint_pos_limits, weight=-10.0)
     hip_cfg = SceneEntityCfg("robot", joint_names=".*_hip_joint")
     cfg.rewards.hip_joint_deviation = RewTerm(
-        func=velocity_mdp.joint_deviation_l1,
-        weight=-0.2,
-        params={"asset_cfg": hip_cfg},
+        func=gogo_mdp.moving_hip_deviation_low_terrain_l1,
+        weight=-0.05,
+        params={
+            "asset_cfg": hip_cfg,
+            "command_name": "base_velocity",
+            "max_active_terrain_level": 1,
+            "command_threshold": 0.05,
+        },
     )
     cfg.rewards.standing_hip_joint_deviation = RewTerm(
         func=gogo_mdp.stand_still_joint_deviation_penalty,

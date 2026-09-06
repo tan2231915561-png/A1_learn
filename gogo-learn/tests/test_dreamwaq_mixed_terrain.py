@@ -108,6 +108,102 @@ class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
         self.assertTrue(torch.isfinite(penalty).all())
         self.assertTrue(torch.equal(penalty, torch.zeros(1)))
 
+    def test_terrain_curriculum_requires_safe_translation_and_keeps_nontranslation_neutral(self) -> None:
+        num_envs = 5
+        terrain_levels = torch.full((num_envs,), 2, dtype=torch.long)
+        updates = {}
+
+        def update_env_origins(env_ids, move_up, move_down):
+            updates["env_ids"] = env_ids.clone()
+            updates["move_up"] = move_up.clone()
+            updates["move_down"] = move_down.clone()
+            terrain_levels[env_ids] += move_up.long() - move_down.long()
+
+        terrain = SimpleNamespace(
+            terrain_levels=terrain_levels,
+            terrain_origins=torch.zeros(1),
+            cfg=SimpleNamespace(terrain_generator=SimpleNamespace(size=(8.0, 8.0))),
+            update_env_origins=update_env_origins,
+        )
+        root_pos_w = torch.tensor(
+            [
+                [5.0, 0.0, 0.4],
+                [5.0, 0.0, 0.4],
+                [0.2, 0.0, 0.4],
+                [0.0, 0.0, 0.4],
+                [0.0, 0.0, 0.4],
+            ]
+        )
+        commands = torch.tensor(
+            [
+                [0.5, 0.0, 0.0],
+                [0.5, 0.0, 0.0],
+                [0.5, 0.0, 0.0],
+                [0.0, 0.0, 0.8],
+                [0.0, 0.0, 0.0],
+            ]
+        )
+
+        class Scene(dict):
+            pass
+
+        scene = Scene({"robot": SimpleNamespace(data=SimpleNamespace(root_pos_w=root_pos_w))})
+        scene.terrain = terrain
+        scene.env_origins = torch.zeros(num_envs, 3)
+        env = SimpleNamespace(
+            scene=scene,
+            command_manager=SimpleNamespace(get_command=lambda _: commands),
+            reset_terminated=torch.tensor([False, True, False, False, False]),
+            reset_time_outs=torch.tensor([True, False, True, True, True]),
+            max_episode_length_s=20.0,
+            device="cpu",
+            _gogo_public_like_terrain_curriculum_started=True,
+        )
+
+        gogo_mdp.terrain_levels_vel_public_init_guard(env, torch.arange(num_envs))
+
+        self.assertEqual(updates["move_up"].tolist(), [True, False, False, False, False])
+        self.assertEqual(updates["move_down"].tolist(), [False, True, True, False, False])
+
+    def test_moving_hip_deviation_is_disabled_from_terrain_level_two(self) -> None:
+        joint_pos = torch.tensor([[0.2, -0.1]] * 5)
+        default_joint_pos = torch.zeros_like(joint_pos)
+        commands = torch.tensor(
+            [
+                [0.2, 0.0, 0.0],
+                [0.2, 0.0, 0.0],
+                [0.2, 0.0, 0.0],
+                [0.2, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+            ]
+        )
+
+        class Scene(dict):
+            pass
+
+        scene = Scene(
+            {
+                "robot": SimpleNamespace(
+                    data=SimpleNamespace(joint_pos=joint_pos, default_joint_pos=default_joint_pos)
+                )
+            }
+        )
+        scene.terrain = SimpleNamespace(terrain_levels=torch.tensor([0, 1, 2, 4, 0]))
+        env = SimpleNamespace(
+            scene=scene,
+            command_manager=SimpleNamespace(get_command=lambda _: commands),
+        )
+
+        penalty = gogo_mdp.moving_hip_deviation_low_terrain_l1(
+            env,
+            command_name="base_velocity",
+            max_active_terrain_level=1,
+            command_threshold=0.05,
+            asset_cfg=SimpleNamespace(name="robot", joint_ids=[0, 1]),
+        )
+
+        torch.testing.assert_close(penalty, torch.tensor([0.3, 0.3, 0.0, 0.0, 0.0]))
+
     def test_init_level3_only_changes_initial_level_bound(self) -> None:
         base = GogoA1PaceDreamWaQPaperRewardsMixedTerrainEnvCfg()
         level3 = GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg()
@@ -217,7 +313,7 @@ class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(mixed.rewards.dof_pos_limits.weight, -10.0)
         self.assertEqual(mixed.scene.robot.soft_joint_pos_limit_factor, 0.9)
 
-    def test_training_keeps_hip_abduction_near_the_nominal_stance(self) -> None:
+    def test_training_keeps_small_moving_hip_constraint_only_below_level_two(self) -> None:
         baseline = GogoA1PaceDreamWaQPaperRewardsFullSpeedEnvCfg()
         mixed = GogoA1PaceDreamWaQPaperRewardsMixedTerrainEnvCfg()
 
@@ -227,9 +323,11 @@ class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
         standing = getattr(mixed.rewards, "standing_hip_joint_deviation", None)
         self.assertIsNotNone(moving)
         self.assertIsNotNone(standing)
-        self.assertIs(moving.func, velocity_mdp.joint_deviation_l1)
-        self.assertEqual(moving.weight, -0.2)
+        self.assertIs(moving.func, gogo_mdp.moving_hip_deviation_low_terrain_l1)
+        self.assertEqual(moving.weight, -0.05)
         self.assertEqual(moving.params["asset_cfg"].joint_names, ".*_hip_joint")
+        self.assertEqual(moving.params["max_active_terrain_level"], 1)
+        self.assertEqual(moving.params["command_threshold"], 0.05)
         self.assertIs(standing.func, gogo_mdp.stand_still_joint_deviation_penalty)
         self.assertEqual(standing.weight, -0.4)
         self.assertEqual(standing.params["asset_cfg"].joint_names, ".*_hip_joint")

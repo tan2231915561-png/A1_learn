@@ -1274,6 +1274,31 @@ def stand_still_joint_deviation_penalty(
     return standing * torch.sum(joint_error, dim=1)
 
 
+def moving_hip_deviation_low_terrain_l1(
+    env,
+    command_name: str,
+    max_active_terrain_level: int = 1,
+    command_threshold: float = 0.05,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalize moving hip deviation only on low terrain levels."""
+
+    asset = env.scene[asset_cfg.name]
+    angle = (
+        asset.data.joint_pos[:, asset_cfg.joint_ids]
+        - asset.data.default_joint_pos[:, asset_cfg.joint_ids]
+    )
+    penalty = torch.sum(torch.abs(angle), dim=1)
+    command = env.command_manager.get_command(command_name)
+    moving = torch.linalg.norm(command[:, :3], dim=1) >= float(command_threshold)
+    terrain_levels = getattr(env.scene.terrain, "terrain_levels", None)
+    if terrain_levels is None:
+        low_terrain = torch.ones_like(moving)
+    else:
+        low_terrain = terrain_levels <= int(max_active_terrain_level)
+    return penalty * moving.to(penalty.dtype) * low_terrain.to(penalty.dtype)
+
+
 def stand_still_action_penalty(
     env,
     command_name: str = "base_velocity",
@@ -1546,12 +1571,16 @@ def terrain_levels_vel_public_init_guard(
     env_ids,
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
-    """IsaacLab velocity curriculum with the first pre-reset update skipped.
+    """Update terrain levels from safe translational progress.
 
     DreamWaQ/legged_gym computes the game-inspired terrain curriculum from reset-time
     root states that are already aligned with each environment origin. IsaacLab calls
     curriculum terms before reset events, so the first reset can see construction-time
     root states and incorrectly advance every environment by one level.
+
+    A completed translational episode advances only after safely crossing half a terrain
+    tile. Any non-timeout termination moves down, while successful pure-yaw and standing
+    episodes leave terrain difficulty unchanged.
     """
     terrain = env.scene.terrain
     terrain_levels = getattr(terrain, "terrain_levels", None)
@@ -1566,9 +1595,19 @@ def terrain_levels_vel_public_init_guard(
     asset = env.scene[asset_cfg.name]
     command = env.command_manager.get_command("base_velocity")
     distance = torch.norm(asset.data.root_pos_w[env_ids, :2] - env.scene.env_origins[env_ids, :2], dim=1)
-    move_up = distance > terrain.cfg.terrain_generator.size[0] / 2
-    move_down = distance < torch.norm(command[env_ids, :2], dim=1) * env.max_episode_length_s * 0.5
-    move_down *= ~move_up
+    command_speed = torch.norm(command[env_ids, :2], dim=1)
+    translating = command_speed >= 0.05
+    terminated = env.reset_terminated[env_ids].to(torch.bool)
+    timed_out = env.reset_time_outs[env_ids].to(torch.bool)
+    move_up = (
+        timed_out
+        & ~terminated
+        & translating
+        & (distance > terrain.cfg.terrain_generator.size[0] / 2)
+    )
+    insufficient_progress = distance < command_speed * env.max_episode_length_s * 0.5
+    move_down = terminated | (timed_out & translating & insufficient_progress)
+    move_down &= ~move_up
     terrain.update_env_origins(env_ids, move_up, move_down)
     return torch.mean(terrain.terrain_levels.float())
 
