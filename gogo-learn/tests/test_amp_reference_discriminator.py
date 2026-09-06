@@ -8,6 +8,7 @@ import torch.nn as nn
 
 from gogo_learn.dreamwaq.amp_style import (
     AMPDiscriminator,
+    AMPStateNormalizer,
     amp_discriminator_mse_loss,
     amp_reward_from_logits,
 )
@@ -22,8 +23,22 @@ class AmpReferenceDiscriminatorTest(unittest.TestCase):
 
         self.assertEqual([layer.out_features for layer in linear_layers], [1024, 512, 1])
         self.assertEqual(linear_layers[0].in_features, 62)
+        self.assertEqual(discriminator.input_dim, 62)
         self.assertEqual(len(activations), 2)
         self.assertTrue(all(layer.negative_slope == 0.01 for layer in activations))
+
+    def test_forward_and_gradient_penalty_use_62d_transition(self) -> None:
+        discriminator = AMPDiscriminator(state_dim=31, hidden_dims=(16, 8))
+        state = torch.randn(4, 31)
+        next_state = torch.randn(4, 31)
+
+        prediction = discriminator(torch.cat((state, next_state), dim=-1))
+        penalty = discriminator.compute_grad_pen(state, next_state, lambda_=10.0)
+
+        self.assertEqual(prediction.shape, (4, 1))
+        self.assertTrue(torch.isfinite(penalty))
+        with self.assertRaises(ValueError):
+            discriminator(torch.zeros(4, 31))
 
     def test_reward_uses_reference_quadratic_formula(self) -> None:
         logits = torch.tensor([-1.0, 0.0, 1.0, 3.0])
@@ -43,6 +58,13 @@ class AmpReferenceDiscriminatorTest(unittest.TestCase):
 
         expected = 0.5 * (torch.square(policy + 1.0).mean() + torch.square(expert - 1.0).mean())
         self.assertTrue(torch.allclose(loss, expected))
+
+    def test_normalized_state_is_clipped_like_reference_normalizer(self) -> None:
+        normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
+
+        normalized = normalizer(torch.full((2, 31), 100.0))
+
+        self.assertTrue(torch.equal(normalized, torch.full((2, 31), 10.0)))
 
     def test_reference_contract_does_not_use_probability_classifier(self) -> None:
         source = Path(AMPDiscriminator.__module__.replace(".", "/") + ".py")

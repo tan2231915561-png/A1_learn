@@ -41,6 +41,7 @@ function Set-RuntimeEnvironment {
     $env:OMNI_KIT_ACCEPT_EULA = 'YES'
     $env:GOGO_A1_LATENCY_MODEL = '0'
     $env:GOGO_SKIP_EXPORT = '1'
+    $env:GOGO_REQUIRE_DREAMWAQ_RSL = '1'
     $runtime = Join-Path $Dependencies 'runtime\rsl_rl_3_0_1'
     if (-not (Test-Path (Join-Path $runtime 'rsl_rl\__init__.py'))) {
         throw "Reference RSL-RL runtime is missing: $runtime"

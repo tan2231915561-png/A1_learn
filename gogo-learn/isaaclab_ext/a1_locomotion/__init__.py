@@ -1,5 +1,7 @@
 """A1 locomotion task registrations for gogo-learn."""
 
+import os
+
 import gymnasium as gym
 
 from . import agents
@@ -13,6 +15,8 @@ def _register_dreamwaq_rsl_rl_classes() -> None:
         from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO
         from gogo_learn.dreamwaq.runner import DreamWaQOnPolicyRunner
     except ModuleNotFoundError:
+        if os.environ.get("GOGO_REQUIRE_DREAMWAQ_RSL", "0") not in {"0", "false", "False", "no", "No", ""}:
+            raise
         return
 
     on_policy_runner.DreamWaQActorCritic = DreamWaQActorCritic

@@ -138,6 +138,8 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_last_discriminator_loss = 0.0
         self._amp_last_discriminator_classification = 0.0
         self._amp_last_discriminator_grad_penalty = 0.0
+        self._amp_metric_sums = {"classification": 0.0, "grad_penalty": 0.0}
+        self._amp_metric_count = 0
 
     def act(self, obs):
         state = obs["amp_state"].detach()
@@ -243,15 +245,21 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_last_discriminator_loss = metrics["amp_discriminator"]
         self._amp_last_discriminator_classification = metrics["amp_discriminator_classification"]
         self._amp_last_discriminator_grad_penalty = metrics["amp_discriminator_grad_penalty"]
+        self._amp_metric_sums["classification"] += metrics["amp_discriminator_classification"]
+        self._amp_metric_sums["grad_penalty"] += metrics["amp_discriminator_grad_penalty"]
+        self._amp_metric_count += 1
         return {"amp_discriminator": loss}
 
     def update(self) -> dict[str, float]:
+        self._amp_metric_sums = {"classification": 0.0, "grad_penalty": 0.0}
+        self._amp_metric_count = 0
         loss_dict = super().update()
+        count = max(self._amp_metric_count, 1)
         loss_dict.update(
             {
                 "amp_reward": self._amp_last_reward,
-                "amp_discriminator_classification": self._amp_last_discriminator_classification,
-                "amp_discriminator_grad_penalty": self._amp_last_discriminator_grad_penalty,
+                "amp_discriminator_classification": self._amp_metric_sums["classification"] / count,
+                "amp_discriminator_grad_penalty": self._amp_metric_sums["grad_penalty"] / count,
                 "amp_lambda": self.amp_reward_coef,
             }
         )
@@ -293,7 +301,26 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
 
     def load(self, path: str, load_optimizer: bool = True, map_location: str | None = None):
         loaded = torch.load(path, weights_only=False, map_location=map_location)
-        result = super().load(path, load_optimizer=load_optimizer, map_location=map_location)
+        try:
+            result = super().load(path, load_optimizer=load_optimizer, map_location=map_location)
+        except ValueError as exc:
+            # 旧 27D/早期 AMP checkpoint 只有一个 PPO optimizer 参数组；
+            # 不能把它错误地套到新的 actor+critic+discriminator 分组上。
+            if not load_optimizer or "parameter groups" not in str(exc):
+                raise
+            print(
+                "[WARNING] AMP checkpoint optimizer groups are incompatible; "
+                "restoring weights and terrain, resetting RL optimizer state.",
+                flush=True,
+            )
+            result = super().load(path, load_optimizer=False, map_location=map_location)
+            cenet_state = loaded.get("cenet_optimizer_state_dict")
+            if cenet_state is not None and getattr(self.alg, "cenet_optimizer", None) is not None:
+                try:
+                    self.alg.cenet_optimizer.load_state_dict(cenet_state)
+                except ValueError:
+                    print("[WARNING] CENet optimizer state is incompatible; resetting it.", flush=True)
+            self._restore_terrain_curriculum(loaded)
         if "amp_discriminator_state_dict" in loaded:
             self.alg.load_amp_state_dict(loaded)
         else:

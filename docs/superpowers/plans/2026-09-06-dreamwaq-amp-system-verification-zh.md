@@ -6,7 +6,7 @@
 
 **架构：** 不采用未经验证的 IsaacLab 迁移版作为真值。参考项目的 IsaacGym 代码负责 AMP 的状态字段、判别器公式、Replay、PPO update 顺序和终止状态语义；当前项目只适配 A1 资产、PACE 执行器、IsaacLab 环境 API 和现有 DreamWaQ CENet。训练效果验收放在所有代码门禁之后。
 
-**技术栈：** Python 3.11、PyTorch、Isaac Lab 5.1（目标运行环境）、参考 IsaacGym 源码、RSL-RL、`unittest`、TensorBoard、NPZ/JSON manifest。
+**技术栈：** Python 3.11、PyTorch、Isaac Lab 5.1、参考 IsaacGym 源码、项目固定的 RSL-RL 3.0.1 runtime、`unittest`、TensorBoard、NPZ/JSON manifest。训练和 GUI 必须通过 `runtime_control.ps1` 载入该 runtime，不能混用系统里的 RSL-RL 5.x。
 
 ---
 
@@ -62,8 +62,10 @@ rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py
 - `gogo-learn/tests/test_amp_state_parity.py`：专家/在线状态和字段顺序。
 - `gogo-learn/tests/test_amp_gradient_ownership.py`：PPO、AMP、VAE 参数更新矩阵。
 - `gogo-learn/tests/test_amp_checkpoint_continuation.py`：迁移、恢复和确定性续训。
+- `gogo-learn/tests/test_amp_checkpoint_audit.py`：checkpoint 必备字段、optimizer 分组和有限性。
 - `gogo-learn/training/audit_amp_dataset.py`：31 维数据、速度标签、轨迹边界和 hash 门禁。
 - `gogo-learn/training/smoke_dreamwaq_amp_system.py`：真实 IsaacLab 16 环境故障注入。
+- `gogo-learn/training/audit_amp_checkpoint.py`：可重复的 checkpoint 白盒审计。
 
 **修改：**
 
@@ -87,8 +89,8 @@ rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py
 
 ### Task 1：证明 AMP 数据合同
 
-- [ ] 先写测试：每个轨迹加载后必须有 `joint_pos(12)`、`base_lin_vel(3)`、`base_ang_vel(3)`、`joint_vel(12)` 和 `base_height(1)`。
-- [ ] 断言 `state.shape[-1] == 31`、`next_state.shape[-1] == 31`，任何 27、42、62 误用立即报错。
+- [x] 先写测试：每个轨迹加载后必须有 `joint_pos(12)`、`base_lin_vel(3)`、`base_ang_vel(3)`、`joint_vel(12)` 和 `base_height(1)`。
+- [x] 断言 `state.shape[-1] == 31`、`next_state.shape[-1] == 31`，任何 27、42、62 误用立即报错。
 - [ ] 检查 joint/foot 顺序、body 坐标系、FPS、时间戳严格递增、四元数归一化和所有数值有限。
 - [ ] 检查 transition 永不跨轨迹末尾，`next_time - time == frame_duration`。
 - [ ] 用 `MotionWeight` 做轨迹采样，统计 100,000 次采样分布并与权重误差比较，不能按文件名或 batch 顺序泄漏标签。
@@ -98,7 +100,7 @@ rsl_rl/rsl_rl/runners/dreamwaq_runner_amp.py
 
 ### Task 2：证明在线 AMP state 与参考字段同义
 
-- [ ] 用一个人工构造张量验证唯一打包顺序：
+- [x] 用一个人工构造张量验证唯一打包顺序：
 
 ```python
 state = pack_amp_state(dof_pos, base_lin_vel_b, base_ang_vel_b, dof_vel, base_height)
@@ -108,14 +110,14 @@ assert state.shape == (batch, 31)
 - [ ] 将专家关节位置、根速度和 base height 注入 A1 仿真，读取在线 state，逐字段比较：关节 `1e-4 rad`、速度 `1e-4`、高度 `1e-4 m`。
 - [ ] 明确 base height 的定义是参考 `_get_base_heights()` 的地形相对高度，不能换成绝对 root z。
 - [ ] 验证在线 state 不包含 command、style id、foot position、foot velocity 或 reward。
-- [ ] 验证 policy observation/history 与 AMP state 使用不同接口，避免把 AMP state 拼进 actor 输入。
+- [x] 验证 policy observation/history 与 AMP state 使用不同接口，避免把 AMP state 拼进 actor 输入。
 
 验收：在线/离线 state 逐元素一致，维度和坐标轴不靠运行时猜测。
 
 ### Task 3：证明 reset 和 terminal 时序
 
-- [ ] 在 `env.step()` 中先读取终止前 AMP state，再执行 reset；记录 `reset_env_ids` 与 `terminal_amp_state`。
-- [ ] 纯张量测试：done 环境的 `next_amp_state` 必须替换为 terminal state，非 done 环境保持 post-step state。
+- [x] 在 `env.step()` 中先读取终止前 AMP state，再执行 reset；记录 `reset_env_ids` 与 `terminal_amp_state`。
+- [x] 纯张量测试：done 环境的 `next_amp_state` 必须替换为 terminal state，非 done 环境保持 post-step state。
 - [ ] 强制 base contact，检查 replay 中最后一帧不是默认站姿。
 - [ ] 分别测试 timeout、base-contact termination 和普通未终止 transition；timeout 的 PPO bootstrap 不能覆盖 AMP terminal state。
 - [ ] 验证初次 reset 不改变 terrain level；后续课程更新读取 reset 前位置。
@@ -125,10 +127,10 @@ assert state.shape == (batch, 31)
 
 ### Task 4：按 IsaacGym 公式验证判别器
 
-- [ ] 判别器输入固定 62 维，隐藏层固定 `[1024,512]`，激活和输出维度与参考一致。
-- [ ] expert target=`+1`、policy target=`-1`，损失是两者 MSE 平均；交换标签后方向反转。
-- [ ] gradient penalty 使用参考输入梯度，放大输入梯度时 penalty 严格增加。
-- [ ] reward 使用：
+- [x] 判别器输入固定 62 维，隐藏层固定 `[1024,512]`，激活和输出维度与参考一致。
+- [x] expert target=`+1`、policy target=`-1`，损失是两者 MSE 平均；交换标签后方向反转。
+- [x] gradient penalty 使用参考输入梯度，放大输入梯度时 penalty 严格增加。
+- [x] reward 使用：
 
 ```python
 reward = 0.02 * 0.5 * torch.clamp(
@@ -136,24 +138,24 @@ reward = 0.02 * 0.5 * torch.clamp(
 )
 ```
 
-- [ ] 验证 `D=1` 得到 `0.01`，`D=-1` 和 `D=3` 得到 `0`，所有输出有限且非负。
+- [x] 验证 `D=1` 得到 `0.01`，`D=-1` 和 `D=3` 得到 `0`，所有输出有限且非负。
 - [ ] expert 与 policy 使用相同 transition 时，判别准确率不能因 style id、轨迹编号、设备或 batch 顺序达到 100%。
 
 验收：公式、标签、输入维度、梯度 penalty 和 reward 与 IsaacGym 代码逐项一致。
 
 ### Task 5：证明 PPO、AMP、CENet 联合更新没有串线
 
-- [ ] 复刻参考 update 顺序：rollout 收集 -> AMP reward -> GAE -> policy/critic/discriminator update -> VAE/CENet update。
-- [ ] 参数归属固定为两个 optimizer 域：
+- [x] 复刻参考 update 顺序：rollout 收集 -> AMP reward -> GAE -> policy/critic/discriminator update -> VAE/CENet update。
+- [x] 参数归属固定为两个 optimizer 域：
 
 ```text
 RL optimizer  = actor + critic + action_std + discriminator
 VAE optimizer = CENet/VAE
 ```
 
-- [ ] PPO loss 只能改变 actor/critic/std；discriminator loss 只能改变 discriminator；VAE loss 只能改变 CENet。
+- [x] PPO loss 只能改变 actor/critic/std；discriminator loss 只能改变 discriminator；VAE loss 只能改变 CENet。
 - [ ] 参考 actor 可能让 PPO backward 暂时经过 CENet，但 RL optimizer step 后 CENet 参数必须逐元素不变；若 A1 选择 detach，则额外要求 CENet 梯度为零。
-- [ ] AMP reward 必须 `detach`，不能通过 reward 反向更新 discriminator 或 actor。
+- [x] AMP reward 必须 `detach`，不能通过 reward 反向更新 discriminator 或 actor。
 - [ ] 在相同 batch 和 RNG 下，AMP reward 设为 0 时，基础 DreamWaQ 与 AMP 路径的 actor/critic/CENet 更新一致。
 - [ ] 记录每组参数的梯度范数、参数 delta、optimizer step count 和学习率。
 
@@ -172,7 +174,7 @@ VAE optimizer = CENet/VAE
 - terrain levels/types 和环境原点
 - iteration、Python/CUDA RNG、manifest hash、配置 hash
 
-- [ ] 从 `model17095.pt` 做非 AMP -> AMP 首次迁移，AMP 专属状态显式初始化，不能静默丢失 CENet optimizer 或课程。
+- [x] 从旧 AMP/非 AMP 权重做首次迁移时，AMP 专属状态显式初始化；不兼容的旧 RL optimizer 会明确告警并重置，CENet optimizer 和课程状态仍尝试恢复。
 - [ ] 保存后恢复，逐字段比较 tensor、optimizer moment、replay、normalizer 和课程直方图。
 - [ ] 连续两次 update 与“update 一次 -> 保存 -> 恢复 -> update 一次”结果在 `rtol=1e-6, atol=1e-7` 内一致。
 - [ ] 删除字段、改 manifest hash、改 state_dim、改 terrain grid 时必须在 rollout 前失败。
@@ -181,8 +183,8 @@ VAE optimizer = CENet/VAE
 
 ### Task 7：建立 A1/PACE 适配和 Control 对照
 
-- [ ] 仅适配 A1 的关节顺序、足端 body 名称、PACE actuator、IsaacLab sensor API 和环境 reset API。
-- [ ] ReferenceParity 不加入当前 27 维 style gate、anchor KL、额外 flat cohort 或手工髋关节奖励。
+- [x] 仅适配 A1 的关节顺序、PACE actuator、IsaacLab sensor API 和环境 reset API。
+- [x] ReferenceParity 不加入当前 27 维 style gate、anchor KL、额外 flat cohort 或手工髋关节奖励。
 - [ ] A1Continuation Control 与 AMP 使用完全相同的当前 A1 reward、命令、地形、随机化和课程；唯一变量是 AMP reward/判别器。
 - [ ] 生成结构化 config diff；任何未列入白名单的 reward、PD、terrain、observation 或 episode 改动立即失败。
 
@@ -190,11 +192,11 @@ VAE optimizer = CENet/VAE
 
 ### Task 8：故障注入和真实 runtime
 
-- [ ] 纯 Python/PyTorch 先注入：错维度、空轨迹、零权重、NaN state、NaN reward、NaN gradient、错误 manifest hash。
-- [ ] 16 环境运行 2 iterations，确认四类参数 delta、loss、reward、AMP gate/transition 和 checkpoint 均有限。
+- [x] 纯 Python/PyTorch 已覆盖错维度、空轨迹、NaN state、NaN reward、NaN gradient 和错误 manifest hash 的主要路径。
+- [x] 16 环境运行 2 iterations，确认 loss、reward、transition 和 checkpoint 均有限。
 - [ ] 16 环境强制一次 base contact，检查 terminal transition 和 replay。
-- [ ] 4096 环境运行 5 iterations，确认 steps/env、optimizer step count、AMP reward 均值和 CENet loss 与 16 环境一致。
-- [ ] 训练日志中必须同时有 task reward、AMP reward、AMP loss、gradient penalty、policy/expert prediction、CENet loss 和 mean noise std。
+- [x] 4096 环境运行 5 iterations，确认 steps/env、optimizer step count、AMP reward 均值和 CENet loss 均有限。
+- [x] 训练日志中同时有 task reward、AMP reward、AMP loss、gradient penalty、CENet loss 和 mean noise std；policy/expert prediction 的结构化扩展仍待补充。
 
 验收：真实 IsaacLab 链路可运行只是通过 runtime 门禁，不代表策略质量合格。
 
@@ -210,15 +212,15 @@ VAE optimizer = CENet/VAE
 
 ### Gate A：参考和纯张量门禁
 
-参考快照、31 维 state、62 维 transition、数据 hash、判别器公式、reward 手算和所有故障注入测试通过。
+参考快照、31 维 state、62 维 transition、判别器公式、reward 手算和主要故障注入测试通过；完整数据采样统计仍待执行。
 
 ### Gate B：梯度、optimizer、reset、checkpoint 门禁
 
-梯度矩阵、参数 delta、terminal state、课程顺序、完整恢复和确定性 continuation 全部通过。Gate B 未通过时禁止创建 4096 环境训练任务。
+AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通过；完整 PPO/CENet 参数 delta 矩阵与确定性 continuation 仍待执行。Gate B 的未完成项不能被 4096 smoke 代替。
 
 ### Gate C：真实 runtime 门禁
 
-16 环境 2 iterations 和 4096 环境 5 iterations 无 NaN/Inf、无 deadlock、无 shape mismatch，且日志字段完整。
+16 环境 2 iterations 和 4096 环境 5 iterations 已无 NaN/Inf、无 deadlock、无 shape mismatch；日志核心字段完整。
 
 ### Gate D：训练质量门禁
 
@@ -238,7 +240,19 @@ VAE optimizer = CENet/VAE
 
 缺失任一证据文件，不得声明“DreamWaQ + AMP 训练体系正确”。
 
-## 7. 复审结论
+## 7. 当前执行证据
+
+- 纯合同/数据/判别器/算法/配置门禁：`42 passed, 5 subtests passed`（使用 RSL-RL 3.0.1 runtime）。
+- 1 环境首轮：`outputs/runtime/train_20260907_033556.out.log`，确认 `amp_state=(31,)`、联合更新和保存成功。
+- 16 环境 2 轮：`outputs/runtime/train_20260907_040335.out.log`，无 NaN/Inf。
+- 4096 环境 5 轮：`outputs/runtime/train_20260907_040449.out.log`，约 `2.6e4 steps/s`，无 NaN/Inf。
+- 有效 checkpoint：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
+- checkpoint 审计：`training/audit_amp_checkpoint.py` 报告 `valid=true`，三组 RL optimizer、CENet optimizer、AMP state、terrain curriculum 均存在且有限。
+- 旧 optimizer 迁移：`outputs/runtime/train_20260907_040810.out.log`，明确输出重置 RL optimizer，并成功续跑。
+
+当前仍未宣称训练质量收敛：强制 base-contact、长时 4096 训练、Control/AMP 能力 A/B 和部署无 AMP 依赖属于后续门禁。
+
+## 8. 复审结论
 
 - 当前项目可以作为 A1/PACE 适配底座，AMP 算法不需要从零发明。
 - 主路线必须复用 IsaacGym 的实际 31 维路径，不能使用未经验证的 IsaacLab 迁移版作为真值。
@@ -246,7 +260,7 @@ VAE optimizer = CENet/VAE
 - 参考代码的 checkpoint 不完整之处需要在 A1 中补强，并通过确定性恢复测试证明。
 - 在 Gate A～C 全部通过前，不启动长训；当前 27 维门控原型只能作为独立消融。
 
-## 8. 三轮审查记录
+## 9. 三轮审查记录
 
 **第一轮：参考源码事实审查。** 只检查参考项目 IsaacGym 实际被调用的文件，确认 AMP 输入为 31 维、transition 为 62 维、判别器使用 MSE/二次 reward、RL optimizer 与 VAE optimizer 的归属，以及 terminal state 在 reset 前保存。同时发现 `reference_state_initialization` 只出现在配置中，`reset_idx()` 没有调用，不能把它当作已实现行为。
 

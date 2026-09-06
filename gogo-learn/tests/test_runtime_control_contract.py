@@ -21,6 +21,13 @@ class RuntimeControlContractTest(unittest.TestCase):
         self.assertIn('version != "3.0.1"', source)
         self.assertIn("_verify_reference_rsl_runtime()", source)
 
+    def test_amp_runtime_does_not_silently_swallow_missing_rsl_classes(self) -> None:
+        source = (Path(__file__).resolve().parents[1] / "isaaclab_ext/a1_locomotion/__init__.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("GOGO_REQUIRE_DREAMWAQ_RSL", source)
+        self.assertIn("raise", source.split("except ModuleNotFoundError", 1)[1].split("return", 1)[0])
+
 
 if __name__ == "__main__":
     unittest.main()

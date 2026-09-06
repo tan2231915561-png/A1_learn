@@ -29,13 +29,16 @@ STYLE_TO_ID = {name: index for index, name in enumerate(STYLE_NAMES)}
 
 
 class AMPStateNormalizer(nn.Module):
-    def __init__(self, mean: torch.Tensor, std: torch.Tensor) -> None:
+    def __init__(self, mean: torch.Tensor, std: torch.Tensor, *, clip_obs: float = 10.0) -> None:
         super().__init__()
         self.register_buffer("mean", mean.detach().clone())
         self.register_buffer("std", std.detach().clone().clamp(min=1.0e-4))
+        self.clip_obs = float(clip_obs)
+        if self.clip_obs <= 0.0:
+            raise ValueError("clip_obs must be positive")
 
     def forward(self, state: torch.Tensor) -> torch.Tensor:
-        return (state - self.mean) / self.std
+        return torch.clamp((state - self.mean) / self.std, -self.clip_obs, self.clip_obs)
 
 
 def _motion_state(data) -> np.ndarray:
@@ -168,11 +171,29 @@ class AMPDiscriminator(nn.Module):
         layers.append(nn.Linear(current, 1))
         self.net = nn.Sequential(*layers)
         self.state_dim = int(state_dim)
+        self.input_dim = self.state_dim * 2
+
+    def forward(self, transition: torch.Tensor) -> torch.Tensor:
+        if transition.ndim == 0 or transition.shape[-1] != self.input_dim:
+            raise ValueError(f"AMP discriminator expected {self.input_dim}D transitions")
+        return self.net(transition)
 
     def logits(self, state: torch.Tensor, next_state: torch.Tensor) -> torch.Tensor:
         if state.shape != next_state.shape or state.shape[-1] != self.state_dim:
             raise ValueError(f"AMP discriminator expected matching {self.state_dim}D states")
-        return self.net(torch.cat((state, next_state), dim=-1)).squeeze(-1)
+        return self(torch.cat((state, next_state), dim=-1)).squeeze(-1)
+
+    def compute_grad_pen(
+        self,
+        state: torch.Tensor,
+        next_state: torch.Tensor,
+        lambda_: float = 10.0,
+    ) -> torch.Tensor:
+        """参考实现的 transition 输入梯度惩罚。"""
+        transition = torch.cat((state.detach(), next_state.detach()), dim=-1).requires_grad_(True)
+        output = self(transition).squeeze(-1)
+        gradient = torch.autograd.grad(output.sum(), transition, create_graph=True)[0]
+        return float(lambda_) * torch.square(gradient.norm(2, dim=1)).mean()
 
     @torch.no_grad()
     def reward(
