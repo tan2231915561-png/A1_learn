@@ -2309,7 +2309,7 @@ gym.register(
 
 gym.register(
     id="Gogo-A1-PACE-DreamWaQ-AMP-v0",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPEnvCfg",
@@ -2319,7 +2319,7 @@ gym.register(
 
 gym.register(
     id="Gogo-A1-PACE-DreamWaQ-AMP-Play-v0",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPPlayEnvCfg",
