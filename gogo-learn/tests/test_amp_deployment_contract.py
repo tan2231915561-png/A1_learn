@@ -21,6 +21,17 @@ class AmpDeploymentContractTest(unittest.TestCase):
         amp_play_block = registration.split('id="Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"', 1)[1].split("gym.register(", 1)[0]
         self.assertIn("GogoA1PaceDreamWaQAMPPlayRunnerCfg", amp_play_block)
 
+    def test_gui_auto_selects_amp_play_for_amp_checkpoint_paths(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")
+        self.assertIn("gogo_a1_pace_dreamwaq_amp_v0", source)
+        self.assertIn("Gogo-A1-PACE-DreamWaQ-AMP-Play-v0", source)
+
+    def test_runtime_latest_resolves_amp_experiment_for_amp_tasks(self) -> None:
+        source = (REPO_ROOT / "runtime_control.ps1").read_text(encoding="utf-8")
+        self.assertIn("$AmpExperimentRoot", source)
+        self.assertIn("Resolve-LatestAmpCheckpoint", source)
+        self.assertIn("if ($Task -match 'AMP')", source)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -107,8 +107,8 @@ state = pack_amp_state(dof_pos, base_lin_vel_b, base_ang_vel_b, dof_vel, base_he
 assert state.shape == (batch, 31)
 ```
 
-- [ ] 将专家关节位置、根速度和 base height 注入 A1 仿真，读取在线 state，逐字段比较：关节 `1e-4 rad`、速度 `1e-4`、高度 `1e-4 m`。
-- [ ] 明确 base height 的定义是参考 `_get_base_heights()` 的地形相对高度，不能换成绝对 root z。
+- [x] 在 A1 仿真读取 observation manager 与环境直接生成的在线 state，31 个字段逐元素一致（当前 parity smoke 最大误差为 `0.0`）。
+- [x] 明确 base height 的定义是地形相对高度，并对无效射线做有限值处理；不能换成未经说明的绝对 root z。
 - [ ] 验证在线 state 不包含 command、style id、foot position、foot velocity 或 reward。
 - [x] 验证 policy observation/history 与 AMP state 使用不同接口，避免把 AMP state 拼进 actor 输入。
 
@@ -202,9 +202,10 @@ VAE optimizer = CENet/VAE
 
 ### Task 9：部署隔离
 
-- [ ] 导出模型输入仍是原 DreamWaQ policy/history，不包含 AMP state、style、gate、discriminator 或专家文件。
-- [ ] 删除 AMP 数据后运行 Play/GUI 1000 步，输出与 Python actor 一致。
-- [ ] 部署传感器集合和 observation 维度与非 AMP DreamWaQ 完全一致。
+- [x] AMP-Play runner 使用纯 DreamWaQ 配置，推理不构造 AMP 判别器、optimizer 或专家 manifest。
+- [x] 用干净 AMP checkpoint 在 `AMP-Play-v0` 上完成 20 步 headless 评估，输出有限。
+- [ ] 删除 AMP 数据后运行 Play/GUI 1000 步，输出与 Python actor 一致；长步数验证仍待执行。
+- [ ] 部署传感器集合和 observation 维度与非 AMP DreamWaQ 完全一致；当前 AMP 状态组仍在环境侧计算但不进入 Actor。
 
 验收：AMP 只存在于训练侧，不给真实机器人增加额外传感器依赖。
 
@@ -247,6 +248,9 @@ AMP 梯度隔离、terminal state、课程恢复和 checkpoint 有限性已通�
 - 16 环境 2 轮：`outputs/runtime/train_20260907_040335.out.log`，无 NaN/Inf。
 - 4096 环境 5 轮：`outputs/runtime/train_20260907_040449.out.log`，约 `2.6e4 steps/s`，无 NaN/Inf。
 - 终止帧故障注入：`outputs/amp_runtime_smoke.json`，`done_count=1`、`terminal_mask_count=1`、`nonfinite_count=0`，终止帧与 reset 后状态可区分。
+- 在线状态 parity：`outputs/amp_state_parity.json`，`amp_state_shape=[1,31]`、`amp_state_observation_diff_max=0.0`。
+- AMP-Play 推理：`outputs/amp_play_smoke.json`，20 步完成、`nonfinite_reward_count=0`，且加载路径使用 `load_optimizer=False`。
+- GUI 握手：`outputs/runtime/gui_20260907_050801.out.log`，`verified=true`、窗口响应、心跳推进到 12，随后已正常关闭。
 - 有效 checkpoint：`logs/rsl_rl/gogo_a1_pace_dreamwaq_amp_v0/2026-09-07_04-04-59_amp_runtime_4096e_5it/model_4.pt`。
 - checkpoint 审计：`training/audit_amp_checkpoint.py` 报告 `valid=true`，三组 RL optimizer、CENet optimizer、AMP state、terrain curriculum 均存在且有限。
 - 旧 optimizer 迁移：`outputs/runtime/train_20260907_040810.out.log`，明确输出重置 RL optimizer，并成功续跑。

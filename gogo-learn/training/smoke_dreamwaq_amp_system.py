@@ -78,6 +78,8 @@ def main() -> int:
         "done_count": 0,
         "terminal_mask_count": 0,
         "terminal_vs_post_reset_max": 0.0,
+        "amp_state_shape": None,
+        "amp_state_observation_diff_max": 0.0,
         "nonfinite_count": 0,
         "status": "FAIL",
     }
@@ -96,6 +98,13 @@ def main() -> int:
         env.reset()
         print("[AMP_SMOKE] environment reset", flush=True)
         base_env = env.unwrapped
+        initial_observation = base_env.observation_manager.compute()
+        direct_amp_state = base_env.get_amp_observations()
+        observed_amp_state = initial_observation["amp_state"]
+        result["amp_state_shape"] = list(observed_amp_state.shape)
+        result["amp_state_observation_diff_max"] = float(
+            torch.abs(observed_amp_state - direct_amp_state).max().item()
+        )
         restore_termination = lambda: None
         if args.force_terminal:
             print("[AMP_SMOKE] forcing low root state", flush=True)
@@ -116,6 +125,11 @@ def main() -> int:
             terminal_state = extras.get("amp_terminal_state")
             terminal_mask = extras.get("amp_terminal_mask")
             amp_state = obs["amp_state"]
+            direct_amp_state = base_env.get_amp_observations()
+            result["amp_state_observation_diff_max"] = max(
+                result["amp_state_observation_diff_max"],
+                float(torch.abs(amp_state - direct_amp_state).max().item()),
+            )
             tensors = [amp_state, terminated, truncated]
             if terminal_state is not None:
                 tensors.append(terminal_state)

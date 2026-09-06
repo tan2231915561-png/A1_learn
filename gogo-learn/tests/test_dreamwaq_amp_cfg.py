@@ -20,6 +20,9 @@ from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQAMPEnvCfg,
     GogoA1PaceDreamWaQAMPPlayEnvCfg,
 )
+from isaaclab_ext.a1_locomotion.pace_dreamwaq_reference_env_cfg import (  # noqa: E402
+    GogoA1PaceDreamWaQReferenceEnvCfg,
+)
 from isaaclab_ext.a1_locomotion import mdp as gogo_mdp  # noqa: E402
 from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import GogoA1PaceDreamWaQAMPRunnerCfg  # noqa: E402
 
@@ -112,6 +115,23 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         ]
         self.assertEqual(term_names, ["joint_pos", "base_lin_vel", "base_ang_vel", "joint_vel", "base_height"])
         self.assertFalse(cfg.observations.amp_state.enable_corruption)
+
+    def test_amp_training_changes_only_the_algorithm_and_amp_observation_group(self) -> None:
+        reference = GogoA1PaceDreamWaQReferenceEnvCfg()
+        amp = GogoA1PaceDreamWaQAMPEnvCfg()
+
+        for name in vars(reference.rewards):
+            reference_term = getattr(reference.rewards, name)
+            amp_term = getattr(amp.rewards, name)
+            if reference_term is None:
+                self.assertIsNone(amp_term)
+            else:
+                self.assertEqual(reference_term.weight, amp_term.weight, msg=name)
+        self.assertEqual(amp.commands.base_velocity.ranges.lin_vel_x, reference.commands.base_velocity.ranges.lin_vel_x)
+        self.assertEqual(amp.commands.base_velocity.ranges.lin_vel_y, reference.commands.base_velocity.ranges.lin_vel_y)
+        self.assertEqual(amp.commands.base_velocity.ranges.ang_vel_z, reference.commands.base_velocity.ranges.ang_vel_z)
+        self.assertEqual(amp.scene.terrain.terrain_generator.num_rows, reference.scene.terrain.terrain_generator.num_rows)
+        self.assertEqual(amp.scene.terrain.terrain_generator.num_cols, reference.scene.terrain.terrain_generator.num_cols)
 
 
 if __name__ == "__main__":

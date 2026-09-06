@@ -13,6 +13,7 @@ class AmpRuntimeSmokeContractTest(unittest.TestCase):
         self.assertIn("amp_terminal_state", source)
         self.assertIn("amp_terminal_mask", source)
         self.assertIn("base_contact", source)
+        self.assertIn("amp_state_observation_diff_max", source)
 
     def test_fault_injection_script_reports_finite_values(self) -> None:
         source = (Path(__file__).resolve().parents[1] / "training/smoke_dreamwaq_amp_system.py").read_text(

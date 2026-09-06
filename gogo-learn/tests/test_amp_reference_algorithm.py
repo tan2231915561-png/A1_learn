@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
 import torch
 from tensordict import TensorDict
+
+from tests.pace_test_app import simulation_app  # noqa: F401
 
 from gogo_learn.dreamwaq.amp_contract import AMP_STATE_DIM
 from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO
@@ -17,6 +20,39 @@ class _ExpertStub:
 
 
 class AmpReferenceAlgorithmTest(unittest.TestCase):
+    @staticmethod
+    def _make_observation(batch_size: int = 4) -> TensorDict:
+        return TensorDict(
+            {
+                "policy": torch.randn(batch_size, 270),
+                "critic": torch.randn(batch_size, 705),
+                "velocity_target": torch.randn(batch_size, 3),
+                "amp_state": torch.randn(batch_size, AMP_STATE_DIM),
+            },
+            batch_size=[batch_size],
+        )
+
+    @staticmethod
+    def _make_policy(obs: TensorDict):
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        return DreamWaQActorCritic(
+            obs=obs,
+            obs_groups={"policy": ["policy"], "critic": ["critic"]},
+            num_actions=12,
+            history_length=5,
+            history_includes_current=True,
+            current_obs_dim=45,
+            velocity_dim=3,
+            context_dim=16,
+            history_obs_group="policy",
+            velocity_target_group="velocity_target",
+            actor_hidden_dims=[16],
+            critic_hidden_dims=[16],
+            actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
+            detach_cenet_for_actor=True,
+        )
+
     def test_terminal_correction_replaces_only_done_rows(self) -> None:
         algorithm = DreamWaQAMPPPO.__new__(DreamWaQAMPPPO)
         algorithm._amp_current_state = torch.zeros(3, AMP_STATE_DIM)
@@ -57,6 +93,90 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         self.assertIsNone(policy_state.grad)
         self.assertIsNone(policy_next.grad)
         self.assertTrue(any(parameter.grad is not None for parameter in algorithm.amp_discriminator.parameters()))
+
+    def test_joint_update_moves_discriminator_and_cenet_in_separate_domains(self) -> None:
+        torch.manual_seed(17)
+        obs = self._make_observation()
+        policy = self._make_policy(obs)
+        algorithm = DreamWaQAMPPPO(
+            policy,
+            device="cpu",
+            num_learning_epochs=1,
+            num_mini_batches=1,
+            learning_rate=1.0e-3,
+            cenet_learning_rate=1.0e-3,
+            adaboot=False,
+            amp_manifest_path=str(
+                Path(__file__).resolve().parents[1] / "data/amp/a1_pace_mpc_v1/manifest.json"
+            ),
+            amp_discriminator_hidden_dims=(16, 8),
+            amp_replay_buffer_size=64,
+            amp_batch_size=8,
+            amp_gradient_penalty_coef=1.0,
+        )
+        algorithm.init_storage("rl", 4, 2, obs, [12])
+        current = obs
+        with torch.inference_mode():
+            for step in range(2):
+                algorithm.act(current)
+                next_obs = self._make_observation()
+                done = torch.tensor([step == 0, False, False, False])
+                terminal = torch.full((4, AMP_STATE_DIM), 9.0)
+                algorithm.process_env_step(
+                    next_obs,
+                    torch.zeros(4),
+                    done,
+                    {
+                        "amp_terminal_state": terminal,
+                        "amp_terminal_mask": done,
+                    },
+                )
+                current = next_obs
+            algorithm.compute_returns(current)
+
+        before_disc = [parameter.detach().clone() for parameter in algorithm.amp_discriminator.parameters()]
+        before_cenet = [parameter.detach().clone() for parameter in policy.cenet.parameters()]
+        losses = algorithm.update()
+
+        disc_delta = sum((after - before).abs().sum().item() for after, before in zip(algorithm.amp_discriminator.parameters(), before_disc))
+        cenet_delta = sum((after - before).abs().sum().item() for after, before in zip(policy.cenet.parameters(), before_cenet))
+        self.assertGreater(disc_delta, 0.0)
+        self.assertGreater(cenet_delta, 0.0)
+        self.assertTrue(torch.isfinite(torch.tensor(list(losses.values()))).all())
+        cenet_ids = {id(parameter) for parameter in algorithm._cenet_parameters}
+        optimizer_ids = {id(parameter) for group in algorithm.optimizer.param_groups for parameter in group["params"]}
+        self.assertTrue(cenet_ids.isdisjoint(optimizer_ids))
+
+    def test_environment_method_and_observation_term_share_base_height_definition(self) -> None:
+        from types import SimpleNamespace
+
+        from isaaclab.managers import SceneEntityCfg
+        from isaaclab_ext.a1_locomotion import mdp as gogo_mdp
+        from isaaclab_ext.a1_locomotion.envs import DreamWaQAMPEnv
+
+        robot_data = SimpleNamespace(
+            root_pos_w=torch.tensor([[0.0, 0.0, 0.45]]),
+            root_lin_vel_b=torch.zeros(1, 3),
+            root_ang_vel_b=torch.zeros(1, 3),
+            joint_pos=torch.arange(12, dtype=torch.float32).reshape(1, 12),
+            joint_vel=torch.ones(1, 12),
+        )
+        robot = SimpleNamespace(data=robot_data)
+        scanner = SimpleNamespace(
+            data=SimpleNamespace(
+                ray_hits_w=torch.tensor([[[0.0, 0.0, 0.10], [0.0, 0.0, float("inf")]]])
+            )
+        )
+        env = DreamWaQAMPEnv.__new__(DreamWaQAMPEnv)
+        env.scene = {"robot": robot, "height_scanner": scanner}
+        env._amp_joint_ids = torch.arange(12)
+
+        state = env.get_amp_observations()
+        term_height = gogo_mdp.amp_base_height(env, sensor_cfg=SceneEntityCfg("height_scanner"))
+
+        self.assertEqual(state.shape, (1, AMP_STATE_DIM))
+        self.assertTrue(torch.allclose(state[:, -1:], term_height))
+        self.assertAlmostEqual(float(state[0, -1]), 0.35, places=6)
 
 
 if __name__ == "__main__":
