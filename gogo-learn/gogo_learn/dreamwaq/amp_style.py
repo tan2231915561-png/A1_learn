@@ -278,8 +278,19 @@ class AMPReplayBuffer:
     def load_state_dict(self, state: dict) -> None:
         if int(state["capacity"]) != self.capacity or int(state["state_dim"]) != self.state_dim:
             raise ValueError("AMP replay checkpoint contract mismatch")
-        self.size = int(state["size"])
-        self.position = int(state["position"])
+        size = int(state["size"])
+        position = int(state["position"])
+        if not 0 <= size <= self.capacity or not 0 <= position < self.capacity:
+            raise ValueError("AMP replay checkpoint cursor is out of range")
+        if state["states"].shape != (size, self.state_dim) or state["next_states"].shape != (size, self.state_dim):
+            raise ValueError("AMP replay checkpoint tensor shape mismatch")
+        if state["styles"].shape != (size,):
+            raise ValueError("AMP replay checkpoint style shape mismatch")
+        self.size = size
+        self.position = position
+        self.states.zero_()
+        self.next_states.zero_()
+        self.styles.zero_()
         self.states[: self.size].copy_(state["states"].to(self.device))
         self.next_states[: self.size].copy_(state["next_states"].to(self.device))
         self.styles[: self.size].copy_(state["styles"].to(self.device))

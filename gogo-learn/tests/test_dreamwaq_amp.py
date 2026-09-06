@@ -125,6 +125,21 @@ class DreamWaQAMPStyleTest(unittest.TestCase):
         self.assertEqual(len(replay), 0)
         self.assertEqual(replay.position, 0)
 
+    def test_replay_buffer_rejects_invalid_checkpoint_cursor(self) -> None:
+        replay = AMPReplayBuffer(capacity=4, state_dim=31, device="cpu")
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            replay.load_state_dict(
+                {
+                    "capacity": 4,
+                    "state_dim": 31,
+                    "size": 5,
+                    "position": 0,
+                    "states": torch.zeros(5, 31),
+                    "next_states": torch.zeros(5, 31),
+                    "styles": torch.zeros(5, dtype=torch.long),
+                }
+            )
+
     def test_discriminator_checkpoint_round_trip(self) -> None:
         discriminator = AMPDiscriminator(state_dim=31, hidden_dims=(16, 8))
         optimizer = torch.optim.Adam(discriminator.parameters(), lr=1.0e-4)
