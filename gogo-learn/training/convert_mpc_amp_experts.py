@@ -169,8 +169,8 @@ def main() -> int:
         "foot_order": ["FL", "FR", "RL", "RR"],
         "styles": styles,
         "omnidirectional_coverage": True,
-        "amp_state_contract": "joint_pos+foot_pos_body+base_ang_vel",
-        "amp_state_dim": 27,
+        "amp_state_contract": "dof_pos+base_lin_vel+base_ang_vel+dof_vel+base_height",
+        "amp_state_dim": 31,
         "motions": records,
         "excluded": [],
     }

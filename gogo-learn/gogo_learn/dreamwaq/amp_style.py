@@ -40,11 +40,29 @@ class AMPStateNormalizer(nn.Module):
 
 def _motion_state(data) -> np.ndarray:
     joint_pos = np.asarray(data["joint_pos"], dtype=np.float32)
-    foot_pos = np.asarray(data["foot_pos_body"], dtype=np.float32).reshape(joint_pos.shape[0], 12)
+    base_lin_vel = np.asarray(data["base_lin_vel"], dtype=np.float32)
     base_ang_vel = np.asarray(data["base_ang_vel"], dtype=np.float32)
-    state = np.concatenate((joint_pos, foot_pos, base_ang_vel), axis=1)
-    if state.shape[1] != 27 or not np.isfinite(state).all():
-        raise ValueError(f"AMP motion state must be finite 27D, got {state.shape}")
+    joint_vel = np.asarray(data["joint_vel"], dtype=np.float32)
+    base_height = np.asarray(data["root_height"], dtype=np.float32).reshape(joint_pos.shape[0], 1)
+    expected_shapes = {
+        "joint_pos": (joint_pos.shape[0], 12),
+        "base_lin_vel": (joint_pos.shape[0], 3),
+        "base_ang_vel": (joint_pos.shape[0], 3),
+        "joint_vel": (joint_pos.shape[0], 12),
+        "root_height": (joint_pos.shape[0], 1),
+    }
+    actual_shapes = {
+        "joint_pos": joint_pos.shape,
+        "base_lin_vel": base_lin_vel.shape,
+        "base_ang_vel": base_ang_vel.shape,
+        "joint_vel": joint_vel.shape,
+        "root_height": base_height.shape,
+    }
+    if actual_shapes != expected_shapes:
+        raise ValueError(f"AMP motion field shapes do not match reference 31D contract: {actual_shapes}")
+    state = np.concatenate((joint_pos, base_lin_vel, base_ang_vel, joint_vel, base_height), axis=1)
+    if state.shape[1] != 31 or not np.isfinite(state).all():
+        raise ValueError(f"AMP motion state must be finite 31D, got {state.shape}")
     return state
 
 
@@ -54,8 +72,8 @@ class AMPExpertDataset:
         manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         if manifest.get("schema") != "gogo_a1_pace_amp/v2":
             raise ValueError(f"unsupported AMP manifest schema: {manifest.get('schema')!r}")
-        if int(manifest.get("amp_state_dim", 0)) != 27:
-            raise ValueError("AMP manifest must declare amp_state_dim=27")
+        if int(manifest.get("amp_state_dim", 0)) != 31:
+            raise ValueError("AMP manifest must declare amp_state_dim=31")
         self.device = torch.device(device)
         self.style_names = tuple(name for name in STYLE_NAMES[1:] if manifest["styles"].get(name))
         self.transitions: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
@@ -95,7 +113,7 @@ class AMPExpertDataset:
 
 
 class AMPDiscriminator(nn.Module):
-    def __init__(self, *, state_dim: int = 27, hidden_dims: tuple[int, ...] = (128, 64)) -> None:
+    def __init__(self, *, state_dim: int = 31, hidden_dims: tuple[int, ...] = (128, 64)) -> None:
         super().__init__()
         layers: list[nn.Module] = []
         current = int(state_dim) * 2
