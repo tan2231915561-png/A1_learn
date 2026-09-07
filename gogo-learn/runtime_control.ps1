@@ -16,6 +16,11 @@ param(
     [int]$TerrainCols = 5,
     [double]$TerrainDifficultyMin = -1.0,
     [double]$TerrainDifficultyMax = -1.0,
+    [double]$AmpRewardCoef = -1.0,
+    [switch]$ResetAmpNormalizer,
+    [string]$TrainFixedCommand = '',
+    [double]$TrainTerrainDifficultyMin = -1.0,
+    [double]$TrainTerrainDifficultyMax = -1.0,
     [int]$GuiStartupTimeoutSeconds = 180,
     [switch]$Visualize
 )
@@ -288,6 +293,36 @@ function Start-Training {
     $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
     $stdout = Join-Path $RuntimeDir "train_$stamp.out.log"
     $stderr = Join-Path $RuntimeDir "train_$stamp.err.log"
+    if ($AmpRewardCoef -ge 0.0) {
+        $env:GOGO_AMP_REWARD_COEF = "$AmpRewardCoef"
+    } else {
+        Remove-Item Env:GOGO_AMP_REWARD_COEF -ErrorAction SilentlyContinue
+    }
+    if ($ResetAmpNormalizer) {
+        $env:GOGO_AMP_NORMALIZER_RESET = '1'
+    } else {
+        Remove-Item Env:GOGO_AMP_NORMALIZER_RESET -ErrorAction SilentlyContinue
+    }
+    if ($TrainFixedCommand) {
+        $env:GOGO_FIXED_COMMAND = $TrainFixedCommand
+    } else {
+        Remove-Item Env:GOGO_FIXED_COMMAND -ErrorAction SilentlyContinue
+    }
+    $hasTrainDifficultyMin = $TrainTerrainDifficultyMin -ge 0.0
+    $hasTrainDifficultyMax = $TrainTerrainDifficultyMax -ge 0.0
+    if ($hasTrainDifficultyMin -or $hasTrainDifficultyMax) {
+        if (-not ($hasTrainDifficultyMin -and $hasTrainDifficultyMax)) {
+            throw 'TrainTerrainDifficultyMin and TrainTerrainDifficultyMax must be supplied together.'
+        }
+        if ($TrainTerrainDifficultyMin -gt $TrainTerrainDifficultyMax -or $TrainTerrainDifficultyMax -gt 1.0) {
+            throw 'Training terrain difficulty must satisfy 0 <= min <= max <= 1.'
+        }
+        $env:GOGO_TERRAIN_DIFFICULTY_MIN = "$TrainTerrainDifficultyMin"
+        $env:GOGO_TERRAIN_DIFFICULTY_MAX = "$TrainTerrainDifficultyMax"
+    } else {
+        Remove-Item Env:GOGO_TERRAIN_DIFFICULTY_MIN -ErrorAction SilentlyContinue
+        Remove-Item Env:GOGO_TERRAIN_DIFFICULTY_MAX -ErrorAction SilentlyContinue
+    }
     $env:GOGO_SAVE_INTERVAL = if ($SaveInterval -gt 0) {
         "$SaveInterval"
     } elseif ($env:GOGO_SAVE_INTERVAL) {

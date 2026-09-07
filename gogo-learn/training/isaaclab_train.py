@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+import math
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,98 @@ def _env_float_pair(name: str, default: tuple[float, float]) -> tuple[float, flo
 def _env_float(name: str, default: float) -> float:
     value = os.environ.get(name)
     return default if value is None or value == "" else float(value)
+
+
+def _parse_finite_float(name: str, value: str, *, minimum: float | None = None) -> float:
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a finite float, got {value!r}") from exc
+    if not math.isfinite(parsed) or (minimum is not None and parsed < minimum):
+        suffix = f" >= {minimum}" if minimum is not None else ""
+        raise ValueError(f"{name} must be finite{suffix}, got {value!r}")
+    return parsed
+
+
+def _parse_fixed_command(value: str) -> tuple[float, float, float]:
+    parts = [part.strip() for part in value.replace(":", ",").split(",") if part.strip()]
+    if len(parts) != 3:
+        raise ValueError("GOGO_FIXED_COMMAND must contain vx,vy,yaw")
+    return tuple(_parse_finite_float("GOGO_FIXED_COMMAND", part) for part in parts)  # type: ignore[return-value]
+
+
+def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
+    """Apply opt-in AMP coefficient/command overrides to one training run."""
+
+    coefficient = os.environ.get("GOGO_AMP_REWARD_COEF")
+    if coefficient is not None and coefficient != "":
+        if not hasattr(agent_cfg.algorithm, "amp_reward_coef"):
+            raise ValueError("GOGO_AMP_REWARD_COEF is only valid for an AMP algorithm")
+        agent_cfg.algorithm.amp_reward_coef = _parse_finite_float(
+            "GOGO_AMP_REWARD_COEF", coefficient, minimum=0.0
+        )
+        print(
+            f"[INFO] AMP reward coefficient override: {agent_cfg.algorithm.amp_reward_coef:.6g}",
+            flush=True,
+        )
+
+
+def _gogo_apply_terrain_and_command_overrides(env_cfg) -> None:
+    """Apply optional fixed difficulty/command settings before environment creation."""
+
+    difficulty_min = os.environ.get("GOGO_TERRAIN_DIFFICULTY_MIN")
+    difficulty_max = os.environ.get("GOGO_TERRAIN_DIFFICULTY_MAX")
+    if (difficulty_min is None) != (difficulty_max is None):
+        raise ValueError(
+            "GOGO_TERRAIN_DIFFICULTY_MIN and GOGO_TERRAIN_DIFFICULTY_MAX must be supplied together"
+        )
+    if difficulty_min is not None and difficulty_max is not None:
+        low = _parse_finite_float("GOGO_TERRAIN_DIFFICULTY_MIN", difficulty_min, minimum=0.0)
+        high = _parse_finite_float("GOGO_TERRAIN_DIFFICULTY_MAX", difficulty_max, minimum=0.0)
+        if low > high or high > 1.0:
+            raise ValueError(
+                "terrain difficulty must satisfy 0 <= min <= max <= 1"
+            )
+        terrain = getattr(getattr(env_cfg.scene, "terrain", None), "terrain_generator", None)
+        if terrain is None:
+            raise ValueError("terrain difficulty override requires a terrain generator")
+        terrain.difficulty_range = (low, high)
+        print(f"[INFO] Terrain difficulty override: {low:.4f}..{high:.4f}", flush=True)
+
+    fixed_command = os.environ.get("GOGO_FIXED_COMMAND")
+    if fixed_command:
+        vx, vy, yaw = _parse_fixed_command(fixed_command)
+        command = env_cfg.commands.base_velocity
+        # CategoricalVelocityCommand enforces non-zero category ranges.  A
+        # fixed-command diagnostic must use the standard uniform sampler so a
+        # singleton range is valid and no stale min-abs/category constraints
+        # can reject the run during the first reset.
+        from isaaclab.envs.mdp.commands.velocity_command import UniformVelocityCommand
+
+        command.class_type = UniformVelocityCommand
+        command.ranges.lin_vel_x = (vx, vx)
+        command.ranges.lin_vel_y = (vy, vy)
+        command.ranges.ang_vel_z = (yaw, yaw)
+        if hasattr(command.ranges, "heading"):
+            command.ranges.heading = (0.0, 0.0)
+        command.resampling_time_range = (1.0e9, 1.0e9)
+        if hasattr(command, "rel_standing_envs"):
+            command.rel_standing_envs = 0.0
+        if hasattr(command, "heading_command"):
+            command.heading_command = False
+        if hasattr(command, "rel_heading_envs"):
+            command.rel_heading_envs = 0.0
+        print(f"[INFO] Fixed training command override: vx={vx:.4f}, vy={vy:.4f}, yaw={yaw:.4f}", flush=True)
+
+
+def _gogo_reset_amp_normalizer_if_requested(runner) -> None:
+    if not _env_flag("GOGO_AMP_NORMALIZER_RESET", "0"):
+        return
+    reset = getattr(getattr(runner, "alg", None), "reset_amp_normalizer", None)
+    if reset is None:
+        raise ValueError("GOGO_AMP_NORMALIZER_RESET requires a DreamWaQ AMP runner")
+    reset()
+    print("[INFO] AMP normalizer reset to reference mean=0/std=1 initialization", flush=True)
 
 
 def _is_gogo_a1_motor_task(task: str | None) -> bool:
@@ -509,7 +602,8 @@ if __name__ == "__main__":
         "        agent_cfg.experiment_name = experiment_name_override\n"
         "    run_name_override = os.environ.get(\"GOGO_RUN_NAME\")\n"
         "    if run_name_override:\n"
-        "        agent_cfg.run_name = run_name_override\n",
+        "        agent_cfg.run_name = run_name_override\n"
+        "    _gogo_apply_amp_diagnostic_overrides(agent_cfg)\n",
         1,
     )
     source = source.replace(
@@ -570,6 +664,7 @@ if __name__ == "__main__":
     source = source.replace(
         "    # set the environment seed\n",
         "    _gogo_configure_a1_sensor_noise_and_friction(env_cfg, args_cli.task)\n"
+        "    _gogo_apply_terrain_and_command_overrides(env_cfg)\n"
         "    # set the environment seed\n",
         1,
     )
@@ -622,6 +717,7 @@ if __name__ == "__main__":
     source = source.replace(
         "        runner.load(resume_path)\n",
         "        runner.load(resume_path, load_optimizer=os.environ.get(\"GOGO_LOAD_OPTIMIZER\", \"1\") != \"0\")\n"
+        "        _gogo_reset_amp_normalizer_if_requested(runner)\n"
         "        action_std_set = os.environ.get(\"GOGO_ACTION_STD_SET\")\n"
         "        if action_std_set:\n"
         "            std_value = float(action_std_set)\n"
@@ -640,6 +736,13 @@ if __name__ == "__main__":
         "                policy.log_std.data.clamp_(max=__import__(\"math\").log(max_std))\n",
         1,
     )
+    source = source.replace(
+        "    # dump the configuration into log-directory\n",
+        "    if not (agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\"):\n"
+        "        _gogo_reset_amp_normalizer_if_requested(runner)\n"
+        "    # dump the configuration into log-directory\n",
+        1,
+    )
     globals_dict = {
         "__name__": "__main__",
         "__file__": str(TRAIN_SCRIPT),
@@ -650,5 +753,8 @@ if __name__ == "__main__":
         "_gogo_verify_a1_motor_runtime": _gogo_verify_a1_motor_runtime,
         "_gogo_install_a1_motor_latency_model": _gogo_install_a1_motor_latency_model,
         "_gogo_install_dog_servo_dc_action_model": _gogo_install_dog_servo_dc_action_model,
+        "_gogo_apply_amp_diagnostic_overrides": _gogo_apply_amp_diagnostic_overrides,
+        "_gogo_apply_terrain_and_command_overrides": _gogo_apply_terrain_and_command_overrides,
+        "_gogo_reset_amp_normalizer_if_requested": _gogo_reset_amp_normalizer_if_requested,
     }
     exec(compile(source, str(TRAIN_SCRIPT), "exec"), globals_dict)

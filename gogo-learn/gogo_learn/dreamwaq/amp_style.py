@@ -29,16 +29,106 @@ STYLE_TO_ID = {name: index for index, name in enumerate(STYLE_NAMES)}
 
 
 class AMPStateNormalizer(nn.Module):
-    def __init__(self, mean: torch.Tensor, std: torch.Tensor, *, clip_obs: float = 10.0) -> None:
+    """Reference-compatible running normalizer for AMP observations.
+
+    ``mean`` and ``std`` are kept as buffers for compatibility with the older
+    A1 checkpoints.  The additional ``count`` buffer records how much data has
+    contributed to the running moments, matching the reference ``Normalizer``.
+    """
+
+    _DEFAULT_EPSILON = 1.0e-4
+    _DEFAULT_COUNT = 1.0e-4
+
+    def __init__(
+        self,
+        mean: torch.Tensor,
+        std: torch.Tensor,
+        *,
+        clip_obs: float = 10.0,
+        count: float = _DEFAULT_COUNT,
+        epsilon: float = _DEFAULT_EPSILON,
+    ) -> None:
         super().__init__()
+        if mean.ndim != 1 or std.shape != mean.shape:
+            raise ValueError("AMP normalizer mean and std must be matching 1D tensors")
+        if not torch.isfinite(mean).all() or not torch.isfinite(std).all():
+            raise ValueError("AMP normalizer statistics must be finite")
+        if float(count) <= 0.0 or not np.isfinite(float(count)):
+            raise ValueError("AMP normalizer count must be finite and positive")
+        if float(epsilon) <= 0.0 or not np.isfinite(float(epsilon)):
+            raise ValueError("AMP normalizer epsilon must be finite and positive")
         self.register_buffer("mean", mean.detach().clone())
         self.register_buffer("std", std.detach().clone().clamp(min=1.0e-4))
+        self.register_buffer(
+            "count",
+            torch.tensor(float(count), dtype=torch.float64, device=mean.device),
+        )
         self.clip_obs = float(clip_obs)
+        self.epsilon = float(epsilon)
         if self.clip_obs <= 0.0:
             raise ValueError("clip_obs must be positive")
 
     def forward(self, state: torch.Tensor) -> torch.Tensor:
+        if state.shape[-1] != self.mean.numel():
+            raise ValueError(
+                f"AMP normalizer expected last dimension {self.mean.numel()}, got {state.shape[-1]}"
+            )
         return torch.clamp((state - self.mean) / self.std, -self.clip_obs, self.clip_obs)
+
+    @torch.no_grad()
+    def update(self, states: torch.Tensor) -> None:
+        """Merge a finite batch into the running moments."""
+
+        if not isinstance(states, torch.Tensor):
+            raise TypeError("AMP normalizer update expects a torch.Tensor")
+        if states.ndim == 0 or states.shape[-1] != self.mean.numel():
+            raise ValueError(
+                f"AMP normalizer update expected [..., {self.mean.numel()}] states, got {tuple(states.shape)}"
+            )
+        batch = states.detach().to(device=self.mean.device, dtype=self.mean.dtype).reshape(-1, self.mean.numel())
+        if batch.shape[0] == 0:
+            raise ValueError("AMP normalizer update cannot consume an empty batch")
+        if not bool(torch.isfinite(batch).all()):
+            raise ValueError("AMP normalizer update batch must be finite")
+
+        batch_count = float(batch.shape[0])
+        batch_mean = batch.mean(dim=0)
+        batch_var = batch.var(dim=0, unbiased=False)
+        old_count = self.count
+        batch_count_tensor = torch.tensor(batch_count, dtype=old_count.dtype, device=old_count.device)
+        total_count = old_count + batch_count_tensor
+        delta = batch_mean - self.mean
+        new_mean = self.mean + delta * (batch_count_tensor.to(self.mean.dtype) / total_count.to(self.mean.dtype))
+        old_var = torch.square(self.std)
+        second_moment = old_var * old_count.to(self.mean.dtype) + batch_var * batch_count_tensor.to(self.mean.dtype)
+        second_moment = second_moment + torch.square(delta) * (
+            old_count.to(self.mean.dtype)
+            * batch_count_tensor.to(self.mean.dtype)
+            / total_count.to(self.mean.dtype)
+        )
+        new_var = second_moment / total_count.to(self.mean.dtype)
+        self.mean.copy_(new_mean)
+        self.std.copy_(torch.sqrt(torch.clamp(new_var + self.epsilon, min=1.0e-8)).clamp(min=1.0e-4))
+        self.count.copy_(total_count)
+
+    @torch.no_grad()
+    def reset_reference(self) -> None:
+        """Reset to the reference implementation's zero/one initialization."""
+
+        self.mean.zero_()
+        self.std.fill_(1.0)
+        self.count.fill_(self._DEFAULT_COUNT)
+
+    def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
+        # Older A1 AMP checkpoints predate the running-count buffer.  Treat
+        # their statistics as a tiny-count warm start instead of rejecting
+        # the checkpoint outright.
+        state = dict(state_dict)
+        state.setdefault(
+            "count",
+            torch.tensor(self._DEFAULT_COUNT, dtype=self.count.dtype, device=self.count.device),
+        )
+        return super().load_state_dict(state, strict=strict, assign=assign)
 
 
 def _motion_state(data) -> np.ndarray:
@@ -104,7 +194,12 @@ class AMPExpertDataset:
         self._all_states = torch.cat(all_transition_states)
         self._all_next_states = torch.cat(all_transition_next_states)
         self.state_dim = int(stacked.shape[1])
-        self.normalizer = AMPStateNormalizer(stacked.mean(dim=0), stacked.std(dim=0, unbiased=False))
+        # Match IsaacGym's Normalizer initialization.  Expert data is still
+        # sampled randomly; its moments are incorporated during each update.
+        self.normalizer = AMPStateNormalizer(
+            torch.zeros(self.state_dim, device=self.device, dtype=stacked.dtype),
+            torch.ones(self.state_dim, device=self.device, dtype=stacked.dtype),
+        )
 
     def sample_matching(self, style_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         style_ids = style_ids.to(device=self.device, dtype=torch.long).reshape(-1)

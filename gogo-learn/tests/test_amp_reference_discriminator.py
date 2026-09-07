@@ -66,6 +66,23 @@ class AmpReferenceDiscriminatorTest(unittest.TestCase):
 
         self.assertTrue(torch.equal(normalized, torch.full((2, 31), 10.0)))
 
+    def test_running_normalizer_updates_statistics_and_count(self) -> None:
+        normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
+
+        normalizer.update(torch.full((8, 31), 3.0))
+
+        self.assertTrue(torch.all(normalizer.mean > 0.0))
+        self.assertGreater(float(normalizer.count), 1.0e-4)
+        self.assertTrue(torch.isfinite(normalizer.std).all())
+
+    def test_running_normalizer_loads_legacy_state_without_count(self) -> None:
+        normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
+
+        normalizer.load_state_dict({"mean": torch.zeros(31), "std": torch.ones(31)})
+
+        self.assertTrue(torch.isfinite(normalizer.mean).all())
+        self.assertGreater(float(normalizer.count), 0.0)
+
     def test_reference_contract_does_not_use_probability_classifier(self) -> None:
         source = Path(AMPDiscriminator.__module__.replace(".", "/") + ".py")
         # This path assertion is intentionally skipped when the package is loaded

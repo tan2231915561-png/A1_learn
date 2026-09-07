@@ -135,6 +135,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self.amp_update_count = 0
         self._amp_current_state: torch.Tensor | None = None
         self._amp_last_reward = 0.0
+        self._amp_last_reward_std = 0.0
         self._amp_last_discriminator_loss = 0.0
         self._amp_last_discriminator_classification = 0.0
         self._amp_last_discriminator_grad_penalty = 0.0
@@ -143,6 +144,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             "grad_penalty": 0.0,
             "policy_mean": 0.0,
             "expert_mean": 0.0,
+            "policy_accuracy": 0.0,
+            "expert_accuracy": 0.0,
+            "accuracy": 0.0,
+            "policy_logit_std": 0.0,
+            "expert_logit_std": 0.0,
         }
         self._amp_metric_count = 0
 
@@ -186,6 +192,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         if not bool(torch.isfinite(raw_reward).all()):
             raise FloatingPointError("AMP reward contains NaN/Inf")
         self._amp_last_reward = float(raw_reward.mean().item())
+        self._amp_last_reward_std = float(raw_reward.std(unbiased=False).item())
 
         # Reference stores every policy transition, including terminal rows.
         replay_styles = torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device)
@@ -221,13 +228,30 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         gradient = torch.autograd.grad(expert_logits.sum(), expert_transition, create_graph=True)[0]
         grad_penalty = torch.square(gradient.norm(2, dim=1)).mean()
         loss = classification + self.amp_gradient_penalty_coef * grad_penalty
+        with torch.no_grad():
+            policy_accuracy = (policy_logits < 0.0).to(dtype=torch.float32).mean()
+            expert_accuracy = (expert_logits >= 0.0).to(dtype=torch.float32).mean()
+            overall_accuracy = 0.5 * (policy_accuracy + expert_accuracy)
+            policy_logit_std = policy_logits.std(unbiased=False)
+            expert_logit_std = expert_logits.std(unbiased=False)
         metrics = {
             "amp_discriminator": float(loss.detach().item()),
             "amp_discriminator_classification": float(classification.detach().item()),
             "amp_discriminator_grad_penalty": float(grad_penalty.detach().item()),
             "amp_discriminator_policy_mean": float(policy_logits.detach().mean().item()),
             "amp_discriminator_expert_mean": float(expert_logits.detach().mean().item()),
+            "amp_discriminator_policy_accuracy": float(policy_accuracy.item()),
+            "amp_discriminator_expert_accuracy": float(expert_accuracy.item()),
+            "amp_discriminator_accuracy": float(overall_accuracy.item()),
+            "amp_discriminator_policy_logit_std": float(policy_logit_std.item()),
+            "amp_discriminator_expert_logit_std": float(expert_logit_std.item()),
         }
+        # Reference updates running statistics with the current policy and
+        # expert states after each discriminator minibatch.  The next-state
+        # tensors remain part of the discriminator input but are not added a
+        # second time to the reference normalizer stream.
+        self.amp_normalizer.update(policy_state)
+        self.amp_normalizer.update(expert_state)
         return loss, metrics
 
     def extra_policy_losses(
@@ -254,6 +278,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_metric_sums["grad_penalty"] += metrics["amp_discriminator_grad_penalty"]
         self._amp_metric_sums["policy_mean"] += metrics["amp_discriminator_policy_mean"]
         self._amp_metric_sums["expert_mean"] += metrics["amp_discriminator_expert_mean"]
+        self._amp_metric_sums["policy_accuracy"] += metrics["amp_discriminator_policy_accuracy"]
+        self._amp_metric_sums["expert_accuracy"] += metrics["amp_discriminator_expert_accuracy"]
+        self._amp_metric_sums["accuracy"] += metrics["amp_discriminator_accuracy"]
+        self._amp_metric_sums["policy_logit_std"] += metrics["amp_discriminator_policy_logit_std"]
+        self._amp_metric_sums["expert_logit_std"] += metrics["amp_discriminator_expert_logit_std"]
         self._amp_metric_count += 1
         return {"amp_discriminator": loss}
 
@@ -263,6 +292,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             "grad_penalty": 0.0,
             "policy_mean": 0.0,
             "expert_mean": 0.0,
+            "policy_accuracy": 0.0,
+            "expert_accuracy": 0.0,
+            "accuracy": 0.0,
+            "policy_logit_std": 0.0,
+            "expert_logit_std": 0.0,
         }
         self._amp_metric_count = 0
         loss_dict = super().update()
@@ -274,11 +308,22 @@ class DreamWaQAMPPPO(DreamWaQPPO):
                 "amp_discriminator_grad_penalty": self._amp_metric_sums["grad_penalty"] / count,
                 "amp_discriminator_policy_mean": self._amp_metric_sums["policy_mean"] / count,
                 "amp_discriminator_expert_mean": self._amp_metric_sums["expert_mean"] / count,
+                "amp_discriminator_policy_accuracy": self._amp_metric_sums["policy_accuracy"] / count,
+                "amp_discriminator_expert_accuracy": self._amp_metric_sums["expert_accuracy"] / count,
+                "amp_discriminator_accuracy": self._amp_metric_sums["accuracy"] / count,
+                "amp_discriminator_policy_logit_std": self._amp_metric_sums["policy_logit_std"] / count,
+                "amp_discriminator_expert_logit_std": self._amp_metric_sums["expert_logit_std"] / count,
+                "amp_reward_std": self._amp_last_reward_std,
                 "amp_lambda": self.amp_reward_coef,
             }
         )
         self.amp_update_count += 1
         return loss_dict
+
+    def reset_amp_normalizer(self) -> None:
+        """Reset AMP statistics to the reference zero/one initialization."""
+
+        self.amp_normalizer.reset_reference()
 
     def amp_state_dict(self) -> dict:
         return {
