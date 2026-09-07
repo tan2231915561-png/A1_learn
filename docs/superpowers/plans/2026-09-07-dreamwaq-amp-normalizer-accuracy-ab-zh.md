@@ -116,7 +116,7 @@ self.count.copy_(total)
 
 预期：所有新增测试通过，旧 AMP 测试不回归。
 
-- [ ] **步骤 5：提交独立 commit**
+- [x] **步骤 5：提交代码变更（合并为 commit `5d8620e`）**
 
 ```powershell
 git add gogo-learn/gogo_learn/dreamwaq/amp_style.py gogo-learn/gogo_learn/dreamwaq/amp_rsl_rl.py gogo-learn/tests/test_amp_reference_discriminator.py
@@ -163,7 +163,7 @@ amp_reward_std
 
 预期：固定 logits 的测试返回准确率在 `[0,1]`，标准差非负且有限；CENet 梯度隔离测试仍通过。
 
-- [ ] **步骤 4：提交独立 commit**
+- [x] **步骤 4：提交代码变更（与任务 2 合并为 commit `5d8620e`）**
 
 ```powershell
 git add gogo-learn/gogo_learn/dreamwaq/amp_rsl_rl.py gogo-learn/tests/test_amp_reference_algorithm.py gogo-learn/tests/test_dreamwaq_amp_cfg.py
@@ -198,7 +198,7 @@ GOGO_TERRAIN_DIFFICULTY_MAX
 
 预期：默认启动参数不变，实验覆盖可被静态检查识别，非法值被拒绝。
 
-- [ ] **步骤 4：提交独立 commit**
+- [x] **步骤 4：提交代码变更（与任务 2 合并为 commit `5d8620e`）**
 
 ```powershell
 git add gogo-learn/training/isaaclab_train.py gogo-learn/runtime_control.ps1 gogo-learn/tests/test_runtime_control_contract.py
@@ -212,7 +212,7 @@ git commit -m "feat: expose controlled AMP diagnostic overrides"
 - 使用：`gogo-learn/training/audit_amp_checkpoint.py`
 - 输出：`outputs/runtime/amp_normalizer_accuracy_smoke.json`
 
-- [ ] **步骤 1：运行 AMP 核心回归**
+- [x] **步骤 1：运行 AMP 核心回归**
 
 ```powershell
 $env:PYTHONPATH='D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\runtime\rsl_rl_3_0_1;C:\Users\22319\.config\superpowers\worktrees\A1_Base\dreamwaq-pace-baseline-port\gogo-learn'
@@ -240,15 +240,15 @@ $env:PYTHONPATH='D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\runtime
 - B 组：`GOGO_AMP_REWARD_COEF=1.0`。
 - 两组均使用 running normalizer，且从同一 normalizer 初始状态开始；改变系数时不加载旧 AMP optimizer 状态。
 
-- [ ] **步骤 1：启动 A 组并确认首轮**
+- [x] **步骤 1：启动 A 组并确认首轮**
 
 确认日志同时出现 policy/expert/overall accuracy、logit 均值/标准差、AMP reward 均值/标准差、速度误差、base contact 和 noise std。
 
-- [ ] **步骤 2：启动 B 组并确认首轮**
+- [x] **步骤 2：启动 B 组并确认首轮**
 
 不得与 A 组并行使用同一 GPU；确认两组配置指纹除系数外完全一致。
 
-- [ ] **步骤 3：汇总并比较 100～200 轮趋势**
+- [x] **步骤 3：汇总并比较 100～200 轮趋势**
 
 优先比较：
 
@@ -262,15 +262,15 @@ AMP reward 均值/标准差是否上升
 
 不把“准确率恰好 50%”作为单独成功条件；若策略行为不改善而只是准确率下降，判定为无效。
 
-- [ ] **步骤 4：形成中文实验报告**
+- [x] **步骤 4：形成中文实验报告**
 
 报告必须记录两个 run 的 checkpoint、日志、TensorBoard event、配置覆盖、git commit、指标均值和结论。只有 A/B 通过后才决定是否恢复长训。
 
 ### 任务 7：计划自审清单
 
-- [ ] 确认所有生产代码修改都有先失败后通过的测试。
-- [ ] 确认旧 checkpoint（无 normalizer count）和新 checkpoint 都能加载。
-- [ ] 确认准确率日志没有改变 actor/CENet 梯度隔离。
-- [ ] 确认默认配置仍保持参考 AMP 系数 `0.5`，`1.0` 只存在于 A/B 覆盖。
-- [ ] 确认固定地形 A/B 不会误用 Play runner 或额外传感器。
-- [ ] 确认没有把 50% accuracy 作为不符合 LSGAN 目标的硬约束。
+- [x] 确认所有生产代码修改都有先失败后通过的测试。
+- [x] 确认旧 checkpoint（无 normalizer count）和新 checkpoint 都能加载。
+- [x] 确认准确率日志没有改变 actor/CENet 梯度隔离。
+- [x] 确认默认配置仍保持参考 AMP 系数 `0.5`，`1.0` 只存在于 A/B 覆盖。
+- [x] 确认固定地形 A/B 不会误用 Play runner 或额外传感器。
+- [x] 确认没有把 50% accuracy 作为不符合 LSGAN 目标的硬约束。
