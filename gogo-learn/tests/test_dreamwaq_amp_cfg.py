@@ -29,11 +29,59 @@ from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import GogoA1PaceDreamWaQA
 
 TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-v0"
 PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"
+FLAT_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Flat-Play-v0"
+FLAT_TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Flat-v0"
 REFERENCE_TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-v0"
 REFERENCE_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-Play-v0"
 
 
 class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
+    def test_amp_flat_train_is_a_real_plane_with_amp_runner(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+        )
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationRunnerCfg,
+        )
+
+        cfg = GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg()
+        spec = gym.spec(FLAT_TRAIN_TASK)
+        runner = GogoA1PaceDreamWaQAMPContinuationRunnerCfg()
+
+        self.assertEqual(cfg.scene.terrain.terrain_type, "plane")
+        self.assertIsNone(cfg.scene.terrain.terrain_generator)
+        self.assertTrue(spec.kwargs["env_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg"
+        ))
+        self.assertTrue(spec.kwargs["rsl_rl_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPContinuationRunnerCfg"
+        ))
+        self.assertEqual(runner.class_name, "DreamWaQAMPOnPolicyRunner")
+        self.assertEqual(runner.algorithm.class_name, "DreamWaQAMPPPO")
+
+    def test_amp_flat_play_is_a_real_plane_with_continuation_contract(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg,
+        )
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg,
+        )
+
+        cfg = GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg()
+        spec = gym.spec(FLAT_PLAY_TASK)
+        runner = GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg()
+
+        self.assertEqual(cfg.scene.terrain.terrain_type, "plane")
+        self.assertIsNone(cfg.scene.terrain.terrain_generator)
+        self.assertTrue(spec.kwargs["env_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg"
+        ))
+        self.assertTrue(spec.kwargs["rsl_rl_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg"
+        ))
+        self.assertEqual(runner.class_name, "DreamWaQOnPolicyRunner")
+        self.assertEqual(runner.algorithm.class_name, "DreamWaQPPO")
+
     def test_amp_branch_reuses_reference_task_without_manual_style_terms(self) -> None:
         amp = GogoA1PaceDreamWaQAMPEnvCfg()
 
@@ -126,7 +174,7 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.algorithm.amp_replay_buffer_size, 1_000_000)
         self.assertFalse(cfg.algorithm.adaboot)
         self.assertTrue(Path(cfg.algorithm.amp_manifest_path).is_file())
-        self.assertTrue(cfg.algorithm.amp_manifest_path.endswith("a1_pace_mpc_v1\\manifest.json"))
+        self.assertTrue(cfg.algorithm.amp_manifest_path.endswith("a1_pace_mpc_v3_actual_merged_20260909\\manifest.json"))
         self.assertEqual(cfg.policy.history_length, 5)
         self.assertTrue(cfg.policy.history_includes_current)
         self.assertEqual(cfg.policy.velocity_target_group, "velocity_target")

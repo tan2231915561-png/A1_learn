@@ -48,7 +48,7 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
 
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
-        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v1/manifest.json"
+        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v3_actual_merged_20260909/manifest.json"
     )
     amp_reward_coef: float = 0.5
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
