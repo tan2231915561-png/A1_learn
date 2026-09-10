@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils import configclass
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as mdp
@@ -27,6 +30,49 @@ AMP_JOINT_ORDER = (
     "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
     "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
 )
+
+
+def _apply_amp_robustness_randomization(cfg) -> None:
+    """Enable conservative sim-to-real randomization and recovery pushes."""
+    cfg.events.physics_material.params["static_friction_range"] = (0.55, 1.25)
+    cfg.events.physics_material.params["dynamic_friction_range"] = (0.45, 1.10)
+    cfg.events.physics_material.params["restitution_range"] = (0.0, 0.02)
+    cfg.events.add_base_mass.params["mass_distribution_params"] = (-0.75, 1.50)
+    cfg.events.add_base_mass.params["asset_cfg"].body_names = "trunk"
+    cfg.events.base_com = EventTerm(
+        func=mdp.randomize_rigid_body_com,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="trunk"),
+            "com_range": {"x": (-0.025, 0.025), "y": (-0.020, 0.020), "z": (-0.010, 0.010)},
+        },
+    )
+    cfg.events.actuator_gains = EventTerm(
+        func=mdp.randomize_actuator_gains,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
+            "stiffness_distribution_params": (0.90, 1.10),
+            "damping_distribution_params": (0.90, 1.10),
+            "operation": "scale",
+            "distribution": "uniform",
+        },
+    )
+    cfg.events.base_external_force_torque = EventTerm(
+        func=mdp.apply_external_force_torque,
+        mode="reset",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="trunk"),
+            "force_range": (-3.0, 3.0),
+            "torque_range": (-0.4, 0.4),
+        },
+    )
+    cfg.events.push_robot = EventTerm(
+        func=mdp.push_by_setting_velocity,
+        mode="interval",
+        interval_range_s=(6.0, 10.0),
+        params={"velocity_range": {"x": (-0.25, 0.25), "y": (-0.22, 0.22), "yaw": (-0.25, 0.25)}},
+    )
 
 
 @configclass
@@ -117,7 +163,35 @@ class GogoA1PaceDreamWaQAMPContinuationEnvCfg(
     def __post_init__(self) -> None:
         super().__post_init__()
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
-        self.scene.terrain.max_init_terrain_level = 3
+        self.scene.terrain.max_init_terrain_level = 1
+        _apply_amp_robustness_randomization(self)
+        self.amp_expert_state_initialization = False
+        self.amp_expert_manifest_path = ""
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg(GogoA1PaceDreamWaQAMPContinuationEnvCfg):
+    """AMP training task on a real plane for discriminator distribution A/B tests."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+        self.amp_expert_state_initialization = True
+        self.amp_expert_manifest_path = str(
+            Path(__file__).resolve().parents[2]
+            / "data/amp/a1_pace_mpc_v3_actual_merged_mid_speed_20260909/manifest.json"
+        )
+        # strict-reference flat mode disables reset-mode external forces
+        # so the robot starts from a clean expert state.
+        self.events.base_external_force_torque = None
+        self.events.push_robot = None
+        # 姿态保持：平地 AMP 需要比 MixedTerrain 更强的姿态约束
+        self.rewards.flat_orientation_l2.weight = -0.4
+        self.rewards.ang_vel_xy_l2.weight = -0.10
+        # 垂直稳定性：抑制弹跳和高度波动
+        self.rewards.lin_vel_z_l2.weight = -4.0
+        self.rewards.base_height_l2.weight = -2.0
 
 
 @configclass
@@ -133,6 +207,22 @@ class GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg(
         self.observations.critic.enable_corruption = False
 
 
+@configclass
+class GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg(
+    GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg
+):
+    """Continuation AMP checkpoint evaluation on a real plane only."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.scene.terrain.terrain_type = "plane"
+        self.scene.terrain.terrain_generator = None
+
+
 # 显式命名的严格 Reference 诊断别名，避免与默认 continuation 任务混淆。
 GogoA1PaceDreamWaQAMPReferenceEnvCfg = GogoA1PaceDreamWaQAMPEnvCfg
 GogoA1PaceDreamWaQAMPReferencePlayEnvCfg = GogoA1PaceDreamWaQAMPPlayEnvCfg
+
+
+
+

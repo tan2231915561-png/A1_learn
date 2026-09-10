@@ -48,7 +48,7 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
 
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
-        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v3_actual_merged_20260909/manifest.json"
+        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v3_actual_merged_mid_speed_20260909/manifest.json"
     )
     amp_reward_coef: float = 0.5
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
@@ -57,7 +57,7 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
     amp_batch_size: int = 4096
     amp_gradient_penalty_coef: float = 10.0
     amp_instance_noise_std: float = 0.0
-    amp_time_step: float = 0.02
+    amp_time_step: float = 1.0
 
 
 @configclass
@@ -861,6 +861,7 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         cenet_kl_beta=1.0,
         cenet_reconstruction_target="current",
         adaboot=False,
+        amp_reward_coef=0.25,
     )
 
     def __post_init__(self) -> None:
@@ -876,6 +877,7 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         self.policy.cenet_decoder_hidden_dims = [64, 128]
         self.policy.detach_cenet_for_actor = True
         self.algorithm.adaboot = False
+        self.algorithm.amp_reward_coef = 0.25
 
 
 @configclass
@@ -2534,3 +2536,4 @@ class GogoA1StairClimbFlatEdgeFrontFootOnlyX058X068PPORunnerCfg(
         desired_kl=0.00155,
         max_grad_norm=0.58,
     )
+

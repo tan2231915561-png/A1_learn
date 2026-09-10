@@ -1,16 +1,78 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import unittest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 class AmpDeploymentContractTest(unittest.TestCase):
-    def test_gui_loads_policy_without_training_optimizer_or_amp_data(self) -> None:
+    def test_gui_directly_loads_combined_dreamwaq_policy(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")
+        self.assertIn(
+            'agent_cfg.class_name in {"DreamWaQOnPolicyRunner", "DreamWaQAMPOnPolicyRunner"}',
+            source,
+        )
+        self.assertIn("DreamWaQActorCritic(", source)
+        self.assertIn('loaded.get("model_state_dict")', source)
+        self.assertIn("policy_nn.load_state_dict(state_dict, strict=True)", source)
+        self.assertIn("policy = policy_nn.act_inference", source)
+
+    def test_gui_keeps_generic_runner_fallback_without_loading_optimizer(self) -> None:
         source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")
         self.assertIn("runner.load(str(checkpoint), load_optimizer=False)", source)
+
+    def test_amp_style_probe_has_opt_in_discriminator_overrides(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_train.py").read_text(encoding="utf-8")
+        self.assertIn("GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS", source)
+        self.assertIn("GOGO_AMP_INSTANCE_NOISE_STD", source)
+
+    def test_amp_loader_can_reset_discriminator_for_architecture_probe(self) -> None:
+        source = (REPO_ROOT / "gogo_learn/dreamwaq/amp_rsl_rl.py").read_text(encoding="utf-8")
+        self.assertIn("GOGO_AMP_RESET_DISCRIMINATOR", source)
+        self.assertIn("reset_discriminator", source)
+
+    def test_flat_expert_reset_contract_recomputes_height_and_checks_support(self) -> None:
+        from gogo_learn.dreamwaq.amp_reset import (
+            ExpertResetFrame,
+            check_flat_foot_support,
+            recenter_flat_root_position,
+            recompute_flat_root_height,
+            validate_expert_reset_frame,
+        )
+        import numpy as np
+
+        frame = ExpertResetFrame(
+            joint_pos=np.zeros(12),
+            joint_vel=np.zeros(12),
+            root_pos=np.array([0.0, 0.0, 0.32]),
+            root_quat_xyzw=np.array([0.0, 0.0, 0.0, 1.0]),
+            base_lin_vel=np.zeros(3),
+            base_ang_vel=np.zeros(3),
+            foot_pos_body=np.array(
+                [[0.2, 0.1, -0.29], [0.2, -0.1, -0.29], [-0.2, 0.1, -0.29], [-0.2, -0.1, -0.29]]
+            ),
+            foot_contact=np.array([True, True, False, False]),
+        )
+        checked = validate_expert_reset_frame(frame)
+        adapted = recompute_flat_root_height(checked.root_pos, terrain_height=0.0)
+        self.assertAlmostEqual(float(adapted[2]), 0.32, places=6)
+        self.assertTrue(check_flat_foot_support(adapted, checked.foot_pos_body, checked.foot_contact))
+        centered = recenter_flat_root_position(np.array([7.0, -3.0, 0.32]))
+        self.assertEqual(centered[:2].tolist(), [0.0, 0.0])
+        self.assertAlmostEqual(float(centered[2]), 0.32, places=6)
+
+    def test_flat_amp_task_enables_expert_initialization_only_on_flat_training(self) -> None:
+        env_source = (REPO_ROOT / "isaaclab_ext/a1_locomotion/envs.py").read_text(encoding="utf-8")
+        cfg_source = (REPO_ROOT / "isaaclab_ext/a1_locomotion/pace_dreamwaq_amp_env_cfg.py").read_text(encoding="utf-8")
+        self.assertIn("_apply_flat_expert_reset", env_source)
+        self.assertIn("check_flat_foot_support", env_source)
+        self.assertIn("self.amp_expert_state_initialization = True", cfg_source)
+        self.assertIn("self.amp_expert_state_initialization = False", cfg_source)
 
     def test_evaluator_loads_policy_without_training_optimizer_or_amp_data(self) -> None:
         source = (REPO_ROOT / "training/evaluate_dreamwaq_locomotion.py").read_text(encoding="utf-8")
@@ -46,5 +108,39 @@ class AmpDeploymentContractTest(unittest.TestCase):
         self.assertNotIn("C:\\Users\\", source)
 
 
+
+    def test_amp_reward_does_not_implicit_multiply_dt(self) -> None:
+        from gogo_learn.dreamwaq.amp_style import amp_reward_from_logits
+        import torch
+        logits = torch.tensor([1.0, 0.0, -1.0])
+        result = amp_reward_from_logits(logits, amp_reward_coef=2.0)
+        self.assertTrue(torch.allclose(result, torch.tensor([2.0, 1.5, 0.0])))
+
+    def test_amp_dataset_sample_matching_by_style_id(self) -> None:
+        from gogo_learn.dreamwaq.amp_style import AMPExpertDataset, STYLE_TO_ID
+        import tempfile, json, numpy as np, torch
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state = np.random.randn(10, 31).astype(np.float32)
+            np.savez(tmp_path / "motion.npz", amp_state=state)
+            sid = STYLE_TO_ID["forward_slow"]
+            manifest = {"schema": "gogo_a1_pace_amp/v2", "amp_state_dim": 31, "styles": {"forward_slow": ["motion.npz"]}}
+            (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+            dataset = AMPExpertDataset(str(tmp_path / "manifest.json"), device="cpu")
+            style_ids = torch.full((8,), sid, dtype=torch.long)
+            s, s_next = dataset.sample_matching(style_ids)
+            self.assertEqual(s.shape, (8, 31))
+            self.assertTrue(torch.isfinite(s).all())
+
+    def test_amp_feature_ablation_works_for_31d(self) -> None:
+        from gogo_learn.dreamwaq.amp_rsl_rl import apply_amp_feature_ablation
+        import torch
+        state = torch.ones(2, 31)
+        ablated = apply_amp_feature_ablation(state, "no_base_lin_vel")
+        self.assertTrue(torch.all(ablated[:, 12:15] == 0.0))
+        self.assertTrue(torch.all(ablated[:, :12] == 1.0))
 if __name__ == "__main__":
     unittest.main()
+
+

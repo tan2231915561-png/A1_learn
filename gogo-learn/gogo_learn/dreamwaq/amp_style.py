@@ -132,6 +132,14 @@ class AMPStateNormalizer(nn.Module):
 
 
 def _motion_state(data) -> np.ndarray:
+    if "amp_state" in data:
+        state = np.asarray(data["amp_state"], dtype=np.float32)
+        if state.ndim != 2 or state.shape[1] not in (31, 43):
+            raise ValueError(f"saved AMP state must have shape (N, 31) or (N, 43), got {state.shape}")
+        if state.shape[0] < 2 or not np.isfinite(state).all():
+            raise ValueError("saved AMP state must contain at least two finite frames")
+        return state
+
     joint_pos = np.asarray(data["joint_pos"], dtype=np.float32)
     base_lin_vel = np.asarray(data["base_lin_vel"], dtype=np.float32)
     base_ang_vel = np.asarray(data["base_ang_vel"], dtype=np.float32)
@@ -160,15 +168,27 @@ def _motion_state(data) -> np.ndarray:
 
 
 class AMPExpertDataset:
-    def __init__(self, manifest_path: str | Path, *, device: str | torch.device) -> None:
+    def __init__(
+        self,
+        manifest_path: str | Path,
+        *,
+        device: str | torch.device,
+        excluded_styles: set[str] | None = None,
+    ) -> None:
         self.manifest_path = Path(manifest_path).resolve()
         manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("schema") != "gogo_a1_pace_amp/v2":
+        schema = manifest.get("schema")
+        if schema not in {"gogo_a1_pace_amp/v2", "gogo_a1_pace_amp/v3"}:
             raise ValueError(f"unsupported AMP manifest schema: {manifest.get('schema')!r}")
+        if schema == "gogo_a1_pace_amp/v3" and manifest.get("amp_state_source") != "actual_robot_state":
+            raise ValueError("v3 AMP manifest must declare amp_state_source=actual_robot_state")
         if int(manifest.get("amp_state_dim", 0)) != 31:
             raise ValueError("AMP manifest must declare amp_state_dim=31")
         self.device = torch.device(device)
-        self.style_names = tuple(name for name in STYLE_NAMES[1:] if manifest["styles"].get(name))
+        excluded_styles = set(excluded_styles or ())
+        self.style_names = tuple(
+            name for name in STYLE_NAMES[1:] if manifest["styles"].get(name) and name not in excluded_styles
+        )
         self.transitions: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         all_states = []
         all_transition_states = []
@@ -228,7 +248,7 @@ def amp_reward_from_logits(
     logits: torch.Tensor,
     *,
     amp_reward_coef: float = 0.5,
-    time_step: float = 0.02,
+    time_step: float = 1.0,
 ) -> torch.Tensor:
     """参考 IsaacGym 的二次 AMP reward：`dt * coef * [1-(D-1)^2/4]_+`。"""
     if not isinstance(logits, torch.Tensor):
@@ -298,7 +318,7 @@ class AMPDiscriminator(nn.Module):
         normalizer: AMPStateNormalizer | None = None,
         *,
         amp_reward_coef: float = 0.5,
-        time_step: float = 0.02,
+        time_step: float = 1.0,
     ) -> torch.Tensor:
         if normalizer is not None:
             state = normalizer(state)
@@ -391,54 +411,6 @@ class AMPReplayBuffer:
         self.styles[: self.size].copy_(state["styles"].to(self.device))
 
 
-def discriminator_step(
-    discriminator: AMPDiscriminator,
-    optimizer: torch.optim.Optimizer,
-    normalizer: AMPStateNormalizer,
-    *,
-    policy_state: torch.Tensor,
-    policy_next_state: torch.Tensor,
-    style_ids: torch.Tensor,
-    expert_dataset: AMPExpertDataset,
-    gradient_penalty_coef: float = 10.0,
-    instance_noise_std: float = 0.0,
-) -> dict[str, float]:
-    expert_state, expert_next = expert_dataset.sample_matching(style_ids)
-    policy_state = normalizer(policy_state.detach())
-    policy_next_state = normalizer(policy_next_state.detach())
-    expert_state = normalizer(expert_state.detach())
-    expert_next = normalizer(expert_next.detach())
-    if instance_noise_std > 0.0:
-        policy_state = policy_state + float(instance_noise_std) * torch.randn_like(policy_state)
-        policy_next_state = policy_next_state + float(instance_noise_std) * torch.randn_like(policy_next_state)
-        expert_state = expert_state + float(instance_noise_std) * torch.randn_like(expert_state)
-        expert_next = expert_next + float(instance_noise_std) * torch.randn_like(expert_next)
-    policy_logits = discriminator.logits(policy_state, policy_next_state)
-    expert_transition = torch.cat((expert_state, expert_next), dim=-1).detach().requires_grad_(True)
-    expert_logits = discriminator.net(expert_transition).squeeze(-1)
-    classification = amp_discriminator_mse_loss(policy_logits, expert_logits)
-    gradients = torch.autograd.grad(
-        expert_logits.sum(),
-        expert_transition,
-        create_graph=True,
-    )
-    grad_penalty = torch.square(gradients[0].norm(2, dim=1)).mean()
-    loss = classification + float(gradient_penalty_coef) * grad_penalty
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
-    with torch.no_grad():
-        policy_accuracy = (policy_logits < 0.0).float().mean()
-        expert_accuracy = (expert_logits >= 0.0).float().mean()
-    return {
-        "disc_loss": float(loss.detach().item()),
-        "disc_classification": float(classification.detach().item()),
-        "disc_grad_penalty": float(grad_penalty.detach().item()),
-        "disc_accuracy_policy": float(policy_accuracy.item()),
-        "disc_accuracy_expert": float(expert_accuracy.item()),
-    }
-
-
 __all__ = [
     "AMPDiscriminator",
     "AMPExpertDataset",
@@ -448,5 +420,8 @@ __all__ = [
     "STYLE_TO_ID",
     "amp_discriminator_mse_loss",
     "amp_reward_from_logits",
-    "discriminator_step",
+
 ]
+
+
+

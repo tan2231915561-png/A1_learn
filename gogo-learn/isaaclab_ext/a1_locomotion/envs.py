@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import json
+from pathlib import Path
 
+import numpy as np
 import torch
 
 from isaaclab.envs import ManagerBasedRLEnv
+from isaaclab.utils import math as math_utils
 
 from gogo_learn.dreamwaq.amp_contract import pack_amp_state
+from gogo_learn.dreamwaq.amp_reset import (
+    ExpertResetFrame,
+    adapt_flat_orientation,
+    check_flat_foot_support,
+    recenter_flat_root_position,
+    recompute_flat_root_height,
+    validate_expert_reset_frame,
+)
 
 
 class DreamWaQPositiveRewardEnv(ManagerBasedRLEnv):
@@ -50,6 +62,97 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
                 "AMP joint order does not match the reference contract: "
                 f"expected {self.AMP_JOINT_ORDER}, got {tuple(resolved_names)}"
             )
+        self._amp_expert_reset_enabled = bool(getattr(self.cfg, "amp_expert_state_initialization", False))
+        self._amp_expert_reset_frames: dict[str, torch.Tensor] | None = None
+        if self._amp_expert_reset_enabled:
+            manifest = str(getattr(self.cfg, "amp_expert_manifest_path", ""))
+            self._amp_expert_reset_frames = self._load_flat_expert_reset_frames(manifest)
+            print(
+                "[INFO] AMP flat expert state initialization enabled: "
+                f"valid_frames={self._amp_expert_reset_frames['joint_pos'].shape[0]}",
+                flush=True,
+            )
+
+    def _load_flat_expert_reset_frames(self, manifest_path: str) -> dict[str, torch.Tensor]:
+        if not manifest_path:
+            raise ValueError("flat AMP expert initialization requires amp_expert_manifest_path")
+        manifest_file = Path(manifest_path).expanduser().resolve()
+        if not manifest_file.is_file():
+            raise FileNotFoundError(f"AMP expert manifest does not exist: {manifest_file}")
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        frames: list[ExpertResetFrame] = []
+        for style_files in manifest.get("styles", {}).values():
+            for filename in style_files:
+                data = np.load(manifest_file.parent / filename)
+                required = (
+                    "joint_pos", "joint_vel", "root_pos", "root_quat_xyzw",
+                    "base_lin_vel", "base_ang_vel", "foot_pos_body", "foot_contact",
+                )
+                missing = [name for name in required if name not in data]
+                if missing:
+                    raise ValueError(f"AMP expert file {filename} is missing {missing}")
+                for index in range(int(data["joint_pos"].shape[0])):
+                    frame = ExpertResetFrame(
+                        joint_pos=data["joint_pos"][index],
+                        joint_vel=data["joint_vel"][index],
+                        root_pos=data["root_pos"][index],
+                        root_quat_xyzw=data["root_quat_xyzw"][index],
+                        base_lin_vel=data["base_lin_vel"][index],
+                        base_ang_vel=data["base_ang_vel"][index],
+                        foot_pos_body=data["foot_pos_body"][index],
+                        foot_contact=data["foot_contact"][index],
+                    )
+                    try:
+                        frame = validate_expert_reset_frame(frame)
+                    except ValueError:
+                        continue
+                    root_pos = recenter_flat_root_position(frame.root_pos)
+                    root_pos = recompute_flat_root_height(root_pos, terrain_height=0.0)
+                    if not check_flat_foot_support(root_pos, frame.foot_pos_body, frame.foot_contact):
+                        continue
+                    frames.append(
+                        ExpertResetFrame(
+                            joint_pos=frame.joint_pos,
+                            joint_vel=frame.joint_vel,
+                            root_pos=root_pos,
+                            root_quat_xyzw=adapt_flat_orientation(frame.root_quat_xyzw),
+                            base_lin_vel=frame.base_lin_vel,
+                            base_ang_vel=frame.base_ang_vel,
+                            foot_pos_body=frame.foot_pos_body,
+                            foot_contact=frame.foot_contact,
+                        )
+                    )
+        if not frames:
+            raise ValueError("AMP expert manifest has no valid flat reset frames")
+        return {
+            "joint_pos": torch.as_tensor(np.stack([frame.joint_pos for frame in frames]), dtype=torch.float32, device=self.device),
+            "joint_vel": torch.as_tensor(np.stack([frame.joint_vel for frame in frames]), dtype=torch.float32, device=self.device),
+            "root_pos": torch.as_tensor(np.stack([frame.root_pos for frame in frames]), dtype=torch.float32, device=self.device),
+            "root_quat_xyzw": torch.as_tensor(np.stack([frame.root_quat_xyzw for frame in frames]), dtype=torch.float32, device=self.device),
+            "base_lin_vel": torch.as_tensor(np.stack([frame.base_lin_vel for frame in frames]), dtype=torch.float32, device=self.device),
+            "base_ang_vel": torch.as_tensor(np.stack([frame.base_ang_vel for frame in frames]), dtype=torch.float32, device=self.device),
+        }
+
+    def _apply_flat_expert_reset(self, env_ids: torch.Tensor) -> None:
+        if not self._amp_expert_reset_enabled or self._amp_expert_reset_frames is None or env_ids.numel() == 0:
+            return
+        frames = self._amp_expert_reset_frames
+        sample_ids = torch.randint(frames["joint_pos"].shape[0], (env_ids.numel(),), device=self.device)
+        robot = self.scene["robot"]
+        joint_pos = frames["joint_pos"][sample_ids]
+        joint_vel = frames["joint_vel"][sample_ids]
+        root_pos = frames["root_pos"][sample_ids].clone()
+        root_pos[:, :2] += self.scene.env_origins[env_ids, :2]
+        root_pos[:, 2] += self.scene.env_origins[env_ids, 2]
+        quat_xyzw = frames["root_quat_xyzw"][sample_ids]
+        root_quat_wxyz = torch.cat((quat_xyzw[:, 3:4], quat_xyzw[:, :3]), dim=-1)
+        root_vel_body = torch.cat((frames["base_lin_vel"][sample_ids], frames["base_ang_vel"][sample_ids]), dim=-1)
+        root_vel_world = root_vel_body.clone()
+        root_vel_world[:, :3] = math_utils.quat_apply(root_quat_wxyz, root_vel_body[:, :3])
+        root_vel_world[:, 3:] = math_utils.quat_apply(root_quat_wxyz, root_vel_body[:, 3:])
+        robot.write_root_pose_to_sim(torch.cat((root_pos, root_quat_wxyz), dim=-1), env_ids=env_ids)
+        robot.write_root_velocity_to_sim(root_vel_world, env_ids=env_ids)
+        robot.write_joint_state_to_sim(joint_pos, joint_vel, joint_ids=self._amp_joint_ids, env_ids=env_ids)
 
     def _base_height_relative(self) -> torch.Tensor:
         """计算 root z 与局部地形高度均值之差，并清理无效射线。"""
@@ -87,6 +190,10 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
             self._amp_terminal_state[env_ids_tensor] = self.get_amp_observations()[env_ids_tensor]
             self._amp_terminal_mask[env_ids_tensor] = True
         super()._reset_idx(env_ids)
+        self._apply_flat_expert_reset(env_ids_tensor)
+        if self._amp_expert_reset_enabled and env_ids_tensor.numel() > 0:
+            self.scene.write_data_to_sim()
+            self.sim.forward()
 
     def step(self, action: torch.Tensor):
         self._amp_terminal_mask.zero_()

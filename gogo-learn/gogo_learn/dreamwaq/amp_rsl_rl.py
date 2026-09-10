@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,40 @@ from .amp_style import (
     amp_discriminator_mse_loss,
 )
 from .rsl_rl import DreamWaQPPO
+from gogo_learn.dreamwaq.amp_style import STYLE_NAMES as _AMP_STYLE_NAMES
 from .runner import DreamWaQOnPolicyRunner
+
+
+AMP_FEATURE_ABLATIONS = {
+    "full": (),
+    "no_base_lin_vel": (slice(12, 15),),
+    "no_base_ang_vel": (slice(15, 18),),
+    "no_base_height": (slice(30, 31),),
+}
+
+
+def terrain_amp_weight(
+    terrain_levels: torch.Tensor,
+    *,
+    max_level: int,
+    base_weight: float = 0.5,
+    min_weight: float = 0.05,
+) -> torch.Tensor:
+    """Return per-environment AMP coefficients that decrease with terrain difficulty."""
+    if max_level <= 1:
+        return torch.full_like(terrain_levels, float(min_weight), dtype=torch.float32)
+    fraction = terrain_levels.to(dtype=torch.float32).clamp(0, max_level - 1) / float(max_level - 1)
+    return float(base_weight) - (float(base_weight) - float(min_weight)) * fraction
+
+
+def apply_amp_feature_ablation(state: torch.Tensor, mode: str) -> torch.Tensor:
+    """Zero selected AMP fields while preserving the 31D contract."""
+    if mode not in AMP_FEATURE_ABLATIONS:
+        raise ValueError(f"unknown AMP feature ablation: {mode!r}")
+    masked = state.clone()
+    for field_slice in AMP_FEATURE_ABLATIONS[mode]:
+        masked[..., field_slice] = 0.0
+    return masked
 
 
 def amp_weight_schedule(update_count: int, *, maximum: float) -> float:
@@ -71,7 +105,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         amp_batch_size: int = 256,
         amp_gradient_penalty_coef: float = 10.0,
         amp_instance_noise_std: float = 0.0,
-        amp_time_step: float = 0.02,
+        amp_time_step: float = 1.0,
         **kwargs: Any,
     ) -> None:
         # 兼容旧配置中已经删除的门控/anchor 参数，但不再让它们改变训练。
@@ -88,11 +122,25 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             raise ValueError(f"AMP manifest does not exist: {self.amp_manifest_path}")
         self.amp_manifest_sha256 = _sha256(self.amp_manifest_path)
         self.amp_reward_coef = float(amp_reward_coef)
+        self.amp_min_reward_coef = float(os.environ.get("GOGO_AMP_MIN_REWARD_COEF", "0.02"))
+        self.amp_max_terrain_level = int(os.environ.get("GOGO_AMP_MAX_TERRAIN_LEVEL", "10"))
+        self.amp_feature_ablation = os.environ.get("GOGO_AMP_FEATURE_ABLATION", "full")
+        if self.amp_feature_ablation not in AMP_FEATURE_ABLATIONS:
+            raise ValueError(f"unknown GOGO_AMP_FEATURE_ABLATION: {self.amp_feature_ablation!r}")
         self.amp_time_step = float(amp_time_step)
-        if self.amp_reward_coef < 0.0 or self.amp_time_step <= 0.0:
+        if (
+            self.amp_reward_coef < 0.0
+            or not 0.0 <= self.amp_min_reward_coef <= self.amp_reward_coef
+            or self.amp_time_step <= 0.0
+        ):
             raise ValueError("amp_reward_coef must be non-negative and amp_time_step must be positive")
 
-        self.amp_dataset = AMPExpertDataset(self.amp_manifest_path, device=self.device)
+        excluded_styles = {"stand"} if os.environ.get("GOGO_AMP_EXCLUDE_STAND", "0") == "1" else set()
+        self.amp_dataset = AMPExpertDataset(
+            self.amp_manifest_path,
+            device=self.device,
+            excluded_styles=excluded_styles,
+        )
         if self.amp_dataset.state_dim != AMP_STATE_DIM:
             raise ValueError(
                 f"AMP dataset state width {self.amp_dataset.state_dim} does not match {AMP_STATE_DIM}"
@@ -183,20 +231,50 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             raise RuntimeError("AMP act() must be called before process_env_step()")
         next_state = self._terminal_corrected_next_state(obs, dones, extras)
         raw_reward = self.amp_discriminator.reward(
-            self._amp_current_state,
-            next_state,
+            apply_amp_feature_ablation(self._amp_current_state, self.amp_feature_ablation),
+            apply_amp_feature_ablation(next_state, self.amp_feature_ablation),
             self.amp_normalizer,
-            amp_reward_coef=self.amp_reward_coef,
+            amp_reward_coef=1.0,
             time_step=self.amp_time_step,
         )
+        terrain = getattr(getattr(self.env.unwrapped, "scene", None), "terrain", None)
+        terrain_levels = getattr(terrain, "terrain_levels", None)
+        if terrain_levels is not None and terrain_levels.shape[0] == raw_reward.shape[0]:
+            weights = terrain_amp_weight(
+                terrain_levels,
+                max_level=self.amp_max_terrain_level,
+                base_weight=self.amp_reward_coef,
+                min_weight=self.amp_min_reward_coef,
+            ).to(device=raw_reward.device, dtype=raw_reward.dtype)
+            self._amp_last_lambda = float(weights.mean().item())
+            self._amp_last_lambda_min = float(weights.min().item())
+            self._amp_last_lambda_max = float(weights.max().item())
+        else:
+            weights = torch.full_like(raw_reward, self.amp_reward_coef)
+            self._amp_last_lambda = self.amp_reward_coef
+            self._amp_last_lambda_min = self.amp_reward_coef
+            self._amp_last_lambda_max = self.amp_reward_coef
+        raw_reward = raw_reward * weights
         if not bool(torch.isfinite(raw_reward).all()):
             raise FloatingPointError("AMP reward contains NaN/Inf")
         self._amp_last_reward = float(raw_reward.mean().item())
         self._amp_last_reward_std = float(raw_reward.std(unbiased=False).item())
 
         # Reference stores every policy transition, including terminal rows.
-        replay_styles = torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device)
-        self.amp_replay.insert(self._amp_current_state, next_state, replay_styles)
+        try:
+            command = self.env.unwrapped.command_manager.get_command("base_velocity")
+        except (KeyError, AttributeError):
+            command = None
+        if command is not None:
+            from isaaclab_ext.a1_locomotion.mdp import amp_style_ids_from_commands
+            replay_styles = amp_style_ids_from_commands(command.detach())
+        else:
+            replay_styles = torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device)
+        self.amp_replay.insert(
+            apply_amp_feature_ablation(self._amp_current_state, self.amp_feature_ablation),
+            apply_amp_feature_ablation(next_state, self.amp_feature_ablation),
+            replay_styles,
+        )
 
         corrected_obs = obs.clone()
         corrected_obs["amp_state"] = next_state
@@ -206,10 +284,33 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self,
         policy_state: torch.Tensor,
         policy_next_state: torch.Tensor,
+        style_ids: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, dict[str, float]]:
-        policy_state = policy_state.detach()
-        policy_next_state = policy_next_state.detach()
-        expert_state, expert_next_state = self.amp_dataset.sample_random(policy_state.shape[0])
+        ablation_mode = getattr(self, "amp_feature_ablation", "full")
+        policy_state = apply_amp_feature_ablation(policy_state.detach(), ablation_mode)
+        policy_next_state = apply_amp_feature_ablation(policy_next_state.detach(), ablation_mode)
+        if style_ids is not None:
+            valid_mask = style_ids > 0
+            n_valid = int(valid_mask.sum().item())
+            n_total = policy_state.shape[0]
+            if n_valid == n_total:
+                expert_state, expert_next_state = self.amp_dataset.sample_matching(style_ids)
+            elif n_valid == 0:
+                expert_state, expert_next_state = self.amp_dataset.sample_random(n_total)
+            else:
+                valid_ids = style_ids[valid_mask]
+                expert_valid_s, expert_valid_sn = self.amp_dataset.sample_matching(valid_ids)
+                expert_rand_s, expert_rand_sn = self.amp_dataset.sample_random(n_total - n_valid)
+                expert_state = torch.empty_like(policy_state)
+                expert_next_state = torch.empty_like(policy_next_state)
+                expert_state[valid_mask] = expert_valid_s
+                expert_next_state[valid_mask] = expert_valid_sn
+                expert_state[~valid_mask] = expert_rand_s
+                expert_next_state[~valid_mask] = expert_rand_sn
+        else:
+            expert_state, expert_next_state = self.amp_dataset.sample_random(policy_state.shape[0])
+        expert_state = apply_amp_feature_ablation(expert_state, ablation_mode)
+        expert_next_state = apply_amp_feature_ablation(expert_next_state, ablation_mode)
         policy_state_n = self.amp_normalizer(policy_state)
         policy_next_n = self.amp_normalizer(policy_next_state)
         expert_state_n = self.amp_normalizer(expert_state)
@@ -266,11 +367,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
     ) -> dict[str, torch.Tensor]:
         del current_mean, current_std, privileged_velocity, use_estimator_mask
         if len(self.amp_replay) >= min(self.amp_batch_size, 1):
-            policy_state, policy_next_state, _ = self.amp_replay.sample(self.amp_batch_size)
+            policy_state, policy_next_state, replay_style_ids = self.amp_replay.sample(self.amp_batch_size)
         else:
             policy_state = obs_batch["amp_state"]
             policy_next_state = next_obs_batch["amp_state"]
-        loss, metrics = self._amp_training_loss(policy_state, policy_next_state)
+        loss, metrics = self._amp_training_loss(policy_state, policy_next_state, style_ids=replay_style_ids)
         self._amp_last_discriminator_loss = metrics["amp_discriminator"]
         self._amp_last_discriminator_classification = metrics["amp_discriminator_classification"]
         self._amp_last_discriminator_grad_penalty = metrics["amp_discriminator_grad_penalty"]
@@ -314,7 +415,9 @@ class DreamWaQAMPPPO(DreamWaQPPO):
                 "amp_discriminator_policy_logit_std": self._amp_metric_sums["policy_logit_std"] / count,
                 "amp_discriminator_expert_logit_std": self._amp_metric_sums["expert_logit_std"] / count,
                 "amp_reward_std": self._amp_last_reward_std,
-                "amp_lambda": self.amp_reward_coef,
+                "amp_lambda": self._amp_last_lambda,
+                "amp_lambda_min": self._amp_last_lambda_min,
+                "amp_lambda_max": self._amp_last_lambda_max,
             }
         )
         self.amp_update_count += 1
@@ -352,6 +455,12 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
 
     alg: DreamWaQAMPPPO
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # PPO does not retain its VecEnv; terrain-aware AMP needs read-only access
+        # to per-environment terrain levels when scaling the reward.
+        self.alg.env = self.env
+
     def save(self, path: str, infos=None):
         # 复用 DreamWaQ runner 的 optimizer/CENet/terrain 保存合同。
         super().save(path, infos)
@@ -361,6 +470,9 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
 
     def load(self, path: str, load_optimizer: bool = True, map_location: str | None = None):
         loaded = torch.load(path, weights_only=False, map_location=map_location)
+        manifest_changed = loaded.get("amp_manifest_sha256") != self.alg.amp_manifest_sha256
+        reset_amp_on_manifest_change = os.environ.get("GOGO_AMP_RESET_ON_MANIFEST_CHANGE", "0") == "1"
+        reset_discriminator = os.environ.get("GOGO_AMP_RESET_DISCRIMINATOR", "0") == "1"
         try:
             result = super().load(path, load_optimizer=load_optimizer, map_location=map_location)
         except ValueError as exc:
@@ -385,8 +497,14 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
             if not load_optimizer and "terrain_curriculum_state" in loaded:
                 # 重置旧 optimizer 不应丢失 checkpoint 中每个环境的课程等级。
                 self._restore_terrain_curriculum(loaded)
-        if "amp_discriminator_state_dict" in loaded:
+        if "amp_discriminator_state_dict" in loaded and not (
+            reset_discriminator or (manifest_changed and reset_amp_on_manifest_change)
+        ):
             self.alg.load_amp_state_dict(loaded)
+        elif reset_discriminator:
+            print("[WARNING] AMP discriminator reset by GOGO_AMP_RESET_DISCRIMINATOR=1", flush=True)
+        elif manifest_changed and reset_amp_on_manifest_change:
+            print("[WARNING] AMP manifest changed; resetting discriminator, normalizer, and AMP replay state.", flush=True)
         else:
             print("[WARNING] Checkpoint has no AMP discriminator state; using a fresh discriminator.", flush=True)
         return result
@@ -398,3 +516,9 @@ __all__ = [
     "amp_weight_schedule",
     "gaussian_kl_divergence",
 ]
+
+
+
+
+
+
