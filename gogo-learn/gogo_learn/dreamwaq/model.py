@@ -23,7 +23,10 @@ except ModuleNotFoundError:  # pragma: no cover - imported in the IsaacLab envir
 try:
     from rsl_rl.networks import EmpiricalNormalization
 except ModuleNotFoundError:  # pragma: no cover - unit tests can still use the core modules.
-    EmpiricalNormalization = None
+    try:
+        from rsl_rl.modules import EmpiricalNormalization
+    except ModuleNotFoundError:  # pragma: no cover - unit tests can still use the core modules.
+        EmpiricalNormalization = None
 
 
 def _activation(name: str) -> nn.Module:

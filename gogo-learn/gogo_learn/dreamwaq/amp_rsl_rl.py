@@ -24,10 +24,17 @@ from .runner import DreamWaQOnPolicyRunner
 
 AMP_FEATURE_ABLATIONS = {
     "full": (),
-    "no_base_lin_vel": (slice(12, 15),),
-    "no_base_ang_vel": (slice(15, 18),),
-    "no_base_height": (slice(30, 31),),
+    "no_base_lin_vel": ("base_lin_vel",),
+    "no_base_ang_vel": ("base_ang_vel",),
+    "no_base_height": ("base_height",),
 }
+
+def _amp_field_slices(state_dim: int) -> dict:
+    if state_dim == 31:
+        return {"joint_pos": (0,12), "base_lin_vel": (12,15), "base_ang_vel": (15,18), "joint_vel": (18,30), "base_height": (30,31)}
+    if state_dim == 43:
+        return {"joint_pos": (0,12), "foot_pos": (12,24), "base_lin_vel": (24,27), "base_ang_vel": (27,30), "joint_vel": (30,42), "base_height": (42,43)}
+    raise ValueError(f"unsupported AMP state dim: {state_dim}")
 
 
 def terrain_amp_weight(
@@ -45,15 +52,17 @@ def terrain_amp_weight(
 
 
 def apply_amp_feature_ablation(state: torch.Tensor, mode: str) -> torch.Tensor:
-    """Zero selected AMP fields while preserving the 31D contract."""
+    """Zero selected AMP fields while preserving the state dimension contract."""
     if mode not in AMP_FEATURE_ABLATIONS:
         raise ValueError(f"unknown AMP feature ablation: {mode!r}")
+    if mode == "full" or not AMP_FEATURE_ABLATIONS[mode]:
+        return state.clone()
+    fields = _amp_field_slices(state.shape[-1])
     masked = state.clone()
-    for field_slice in AMP_FEATURE_ABLATIONS[mode]:
-        masked[..., field_slice] = 0.0
+    for field_name in AMP_FEATURE_ABLATIONS[mode]:
+        start, end = fields[field_name]
+        masked[..., start:end] = 0.0
     return masked
-
-
 def amp_weight_schedule(update_count: int, *, maximum: float) -> float:
     """保留旧接口；Reference AMP 使用固定 ``amp_reward_coef``，不使用门控日程。"""
     del update_count
@@ -106,6 +115,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         amp_gradient_penalty_coef: float = 10.0,
         amp_instance_noise_std: float = 0.0,
         amp_time_step: float = 1.0,
+        amp_task_reward_lerp: float = 0.3,
         **kwargs: Any,
     ) -> None:
         # 兼容旧配置中已经删除的门控/anchor 参数，但不再让它们改变训练。
@@ -128,6 +138,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         if self.amp_feature_ablation not in AMP_FEATURE_ABLATIONS:
             raise ValueError(f"unknown GOGO_AMP_FEATURE_ABLATION: {self.amp_feature_ablation!r}")
         self.amp_time_step = float(amp_time_step)
+        self.amp_task_reward_lerp = float(amp_task_reward_lerp)
         if (
             self.amp_reward_coef < 0.0
             or not 0.0 <= self.amp_min_reward_coef <= self.amp_reward_coef
@@ -164,7 +175,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self.optimizer = torch.optim.Adam(
             [
                 {"params": rl_parameters, "name": "actor_critic"},
-                {"params": trunk_parameters, "weight_decay": 1.0e-4, "name": "amp_trunk"},
+                {"params": trunk_parameters, "weight_decay": 1.0e-3, "name": "amp_trunk"},
                 {"params": head_parameters, "weight_decay": 1.0e-2, "name": "amp_head"},
             ],
             lr=self.learning_rate,
@@ -227,58 +238,40 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         return replace_terminal_next_state(next_state, terminal_state, done_mask)
 
     def process_env_step(self, obs, rewards, dones, extras):
+        """Reference lerp: final = (1-lerp)*disc + lerp*task."""
         if self._amp_current_state is None:
             raise RuntimeError("AMP act() must be called before process_env_step()")
         next_state = self._terminal_corrected_next_state(obs, dones, extras)
-        raw_reward = self.amp_discriminator.reward(
+
+        disc_reward = self.amp_discriminator.reward(
             apply_amp_feature_ablation(self._amp_current_state, self.amp_feature_ablation),
             apply_amp_feature_ablation(next_state, self.amp_feature_ablation),
             self.amp_normalizer,
-            amp_reward_coef=1.0,
+            amp_reward_coef=self.amp_reward_coef,
             time_step=self.amp_time_step,
         )
-        terrain = getattr(getattr(self.env.unwrapped, "scene", None), "terrain", None)
-        terrain_levels = getattr(terrain, "terrain_levels", None)
-        if terrain_levels is not None and terrain_levels.shape[0] == raw_reward.shape[0]:
-            weights = terrain_amp_weight(
-                terrain_levels,
-                max_level=self.amp_max_terrain_level,
-                base_weight=self.amp_reward_coef,
-                min_weight=self.amp_min_reward_coef,
-            ).to(device=raw_reward.device, dtype=raw_reward.dtype)
-            self._amp_last_lambda = float(weights.mean().item())
-            self._amp_last_lambda_min = float(weights.min().item())
-            self._amp_last_lambda_max = float(weights.max().item())
-        else:
-            weights = torch.full_like(raw_reward, self.amp_reward_coef)
-            self._amp_last_lambda = self.amp_reward_coef
-            self._amp_last_lambda_min = self.amp_reward_coef
-            self._amp_last_lambda_max = self.amp_reward_coef
-        raw_reward = raw_reward * weights
-        if not bool(torch.isfinite(raw_reward).all()):
-            raise FloatingPointError("AMP reward contains NaN/Inf")
-        self._amp_last_reward = float(raw_reward.mean().item())
-        self._amp_last_reward_std = float(raw_reward.std(unbiased=False).item())
 
-        # Reference stores every policy transition, including terminal rows.
-        try:
-            command = self.env.unwrapped.command_manager.get_command("base_velocity")
-        except (KeyError, AttributeError):
-            command = None
-        if command is not None:
-            from isaaclab_ext.a1_locomotion.mdp import amp_style_ids_from_commands
-            replay_styles = amp_style_ids_from_commands(command.detach())
-        else:
-            replay_styles = torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device)
+        task_reward = rewards.detach().clone().reshape(disc_reward.shape)
+        lerp = self.amp_task_reward_lerp
+        final_reward = (1.0 - lerp) * disc_reward + lerp * task_reward
+        if not bool(torch.isfinite(final_reward).all()):
+            raise FloatingPointError("AMP lerped reward contains NaN/Inf")
+        self._amp_last_reward = float(disc_reward.mean().item())
+        self._amp_last_reward_std = float(disc_reward.std(unbiased=False).item())
+        self._amp_last_lambda = lerp
+        self._amp_last_lambda_min = lerp
+        self._amp_last_lambda_max = lerp
+
+        # Reference stores ALL transitions, no command or terrain gating.
         self.amp_replay.insert(
             apply_amp_feature_ablation(self._amp_current_state, self.amp_feature_ablation),
             apply_amp_feature_ablation(next_state, self.amp_feature_ablation),
-            replay_styles,
+            torch.zeros(self._amp_current_state.shape[0], dtype=torch.long, device=self.device),
         )
 
         corrected_obs = obs.clone()
         corrected_obs["amp_state"] = next_state
-        super().process_env_step(corrected_obs, rewards + raw_reward, dones, extras)
+        super().process_env_step(corrected_obs, final_reward, dones, extras)
 
     def _amp_training_loss(
         self,
@@ -421,7 +414,27 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             }
         )
         self.amp_update_count += 1
+        # Reference per-joint min_std clamp after every PPO update
+        self._clamp_action_std_per_joint()
         return loss_dict
+
+    def _clamp_action_std_per_joint(self) -> None:
+        """Clamp actor std to reference per-joint minimums scaled by joint range.
+
+        Reference: min_normalized_std = [0.05, 0.02, 0.05] * 4
+        multiplied by each joint's range, applied after every optimizer step.
+        """
+        min_normalized = torch.tensor(
+            [0.05, 0.02, 0.05] * 4,
+            device=self.policy.action_std.device,
+            dtype=self.policy.action_std.dtype,
+        )
+        joint_limits = self.env.unwrapped.scene["robot"].data.joint_pos_limits
+        # Shape is (num_envs, num_joints, 2); take env 0 since all envs share limits
+        joint_range = joint_limits[0, :, 1] - joint_limits[0, :, 0]
+        min_std = min_normalized * joint_range
+        with torch.no_grad():
+            self.policy.std.data.clamp_(min=min_std)
 
     def reset_amp_normalizer(self) -> None:
         """Reset AMP statistics to the reference zero/one initialization."""
@@ -516,6 +529,10 @@ __all__ = [
     "amp_weight_schedule",
     "gaussian_kl_divergence",
 ]
+
+
+
+
 
 
 

@@ -138,6 +138,17 @@ def _motion_state(data) -> np.ndarray:
             raise ValueError(f"saved AMP state must have shape (N, 31) or (N, 43), got {state.shape}")
         if state.shape[0] < 2 or not np.isfinite(state).all():
             raise ValueError("saved AMP state must contain at least two finite frames")
+        # Upgrade 31D to 43D by inserting foot_pos_body after joint_pos
+        if state.shape[1] == 31 and "foot_pos_body" in data:
+            foot_pos = np.asarray(data["foot_pos_body"], dtype=np.float32)
+            if foot_pos.ndim == 3 and foot_pos.shape[:2] == (state.shape[0], 4):
+                foot_pos = foot_pos.reshape(state.shape[0], 12)
+            if foot_pos.ndim == 2 and foot_pos.shape == (state.shape[0], 12) and np.isfinite(foot_pos).all():
+                state = np.concatenate([
+                    state[:, 0:12],
+                    foot_pos,
+                    state[:, 12:31],
+                ], axis=1)
         return state
 
     joint_pos = np.asarray(data["joint_pos"], dtype=np.float32)
@@ -178,11 +189,11 @@ class AMPExpertDataset:
         self.manifest_path = Path(manifest_path).resolve()
         manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         schema = manifest.get("schema")
-        if schema not in {"gogo_a1_pace_amp/v2", "gogo_a1_pace_amp/v3"}:
+        if schema not in {"gogo_a1_pace_amp/v2", "gogo_a1_pace_amp/v3", "gogo_a1_pace_amp/v4"}:
             raise ValueError(f"unsupported AMP manifest schema: {manifest.get('schema')!r}")
         if schema == "gogo_a1_pace_amp/v3" and manifest.get("amp_state_source") != "actual_robot_state":
             raise ValueError("v3 AMP manifest must declare amp_state_source=actual_robot_state")
-        if int(manifest.get("amp_state_dim", 0)) != 31:
+        if int(manifest.get("amp_state_dim", 0)) not in (31, 43):
             raise ValueError("AMP manifest must declare amp_state_dim=31")
         self.device = torch.device(device)
         excluded_styles = set(excluded_styles or ())
@@ -213,6 +224,30 @@ class AMPExpertDataset:
         stacked = torch.cat(all_states)
         self._all_states = torch.cat(all_transition_states)
         self._all_next_states = torch.cat(all_transition_next_states)
+        # Pre-build flat interpolation pool with valid (non-boundary) start indices
+        seen_files = set()
+        all_frames = []
+        valid_starts = []
+        offset = 0
+        for style_name in self.style_names:
+            for filename in manifest["styles"][style_name]:
+                if filename in seen_files:
+                    continue
+                seen_files.add(filename)
+                data = np.load(self.manifest_path.parent / filename)
+                state = torch.as_tensor(_motion_state(data), device=self.device)
+                if state.shape[0] >= 3:
+                    all_frames.append(state)
+                    n = state.shape[0]
+                    starts = torch.arange(offset, offset + n - 2, device=self.device)
+                    valid_starts.append(starts)
+                    offset += n
+        if all_frames:
+            self._interp_all = torch.cat(all_frames, dim=0)
+            self._interp_valid_starts = torch.cat(valid_starts, dim=0)
+        else:
+            self._interp_all = torch.cat([self._all_states, self._all_next_states[-1:]])
+            self._interp_valid_starts = torch.arange(0, self._interp_all.shape[0] - 2, device=self.device)
         self.state_dim = int(stacked.shape[1])
         # Match IsaacGym's Normalizer initialization.  Expert data is still
         # sampled randomly; its moments are incorporated during each update.
@@ -222,26 +257,46 @@ class AMPExpertDataset:
         )
 
     def sample_matching(self, style_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        style_ids = style_ids.to(device=self.device, dtype=torch.long).reshape(-1)
-        states = torch.empty((style_ids.numel(), self.state_dim), device=self.device)
+        """Random sampling (no style matching) - all expert data is one pool."""
+        return self.sample_random(style_ids.numel())
+
+    def _sample_interpolated_batch(self, seq_indices: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Sample transitions at random continuous time points with linear interpolation."""
+        count = seq_indices.numel()
+        states = torch.empty((count, self.state_dim), device=self.device)
         next_states = torch.empty_like(states)
-        for style_id in torch.unique(style_ids).tolist():
-            if int(style_id) not in self.transitions:
-                raise ValueError(f"AMP dataset has no expert transitions for style id {style_id}")
-            mask = style_ids == int(style_id)
-            source, source_next = self.transitions[int(style_id)]
-            indices = torch.randint(0, source.shape[0], (int(mask.sum().item()),), device=self.device)
-            states[mask] = source[indices]
-            next_states[mask] = source_next[indices]
-        return states, next_states
+        for si in seq_indices.tolist():
+            pass  # placeholder, handled vectorized below
+        # Vectorized: pick random sequence, frame, and blend factor
+        # seq_indices tells us which sequence pool to use
+        # For simplicity, all styles use the same sequences (mocap data)
+        # Pick random frame index and alpha for each sample
+        max_frames = max(seq.shape[0] for seq in self._interp_sequences) - 2
+        frame_idx = torch.randint(0, max_frames + 1, (count,), device=self.device)
+        alpha = torch.rand(count, 1, device=self.device)
+        # Gather frames (vectorized across the concatenated sequence)
+        # We use a single concatenated sequence for efficiency
+        seq = self._interp_sequences[0]  # all styles use same data
+        s0 = seq[frame_idx]
+        s1 = seq[frame_idx + 1]
+        s2 = seq[frame_idx + 2]
+        current = s0 * (1 - alpha) + s1 * alpha
+        next_state = s1 * (1 - alpha) + s2 * alpha
+        return current, next_state
 
     def sample_random(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor]:
-        """按所有专家帧统一采样，不按命令风格门控。"""
+        """Vectorized interpolated random sampling with no cross-file transitions."""
         count = int(batch_size)
         if count <= 0:
             raise ValueError("batch_size must be positive")
-        indices = torch.randint(0, self._all_states.shape[0], (count,), device=self.device)
-        return self._all_states[indices], self._all_next_states[indices]
+        idx = self._interp_valid_starts[torch.randint(0, self._interp_valid_starts.shape[0], (count,), device=self.device)]
+        alpha = torch.rand(count, 1, device=self.device)
+        s0 = self._interp_all[idx]
+        s1 = self._interp_all[idx + 1]
+        s2 = self._interp_all[idx + 2]
+        states = s0 * (1 - alpha) + s1 * alpha
+        next_states = s1 * (1 - alpha) + s2 * alpha
+        return states, next_states
 
 
 def amp_reward_from_logits(
@@ -281,7 +336,7 @@ class AMPDiscriminator(nn.Module):
         layers: list[nn.Module] = []
         current = int(state_dim) * 2
         for hidden in hidden_dims:
-            layers.extend((nn.Linear(current, int(hidden)), nn.LeakyReLU()))
+            layers.extend((nn.Linear(current, int(hidden)), nn.ReLU()))
             current = int(hidden)
         layers.append(nn.Linear(current, 1))
         self.net = nn.Sequential(*layers)
@@ -422,6 +477,15 @@ __all__ = [
     "amp_reward_from_logits",
 
 ]
+
+
+
+
+
+
+
+
+
 
 
 

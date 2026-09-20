@@ -55,6 +55,7 @@ class AMPExpertController(locomotion_controller.LocomotionController):
                 "command_b": self.command.tolist(),
                 "base_lin_vel_b": np.asarray(self._state_estimator.com_velocity_body_frame).tolist(),
                 "base_ang_vel_b": np.asarray(robot.base_angular_velocity_body_frame).tolist(),
+                "base_pos_w": np.asarray(robot.base_position).tolist(),
                 "base_quat_xyzw": np.asarray(robot.base_orientation_quat).tolist(),
                 "base_height": float(robot.base_position[2]),
                 "joint_pos": reorder_leg_blocks(robot.motor_angles),

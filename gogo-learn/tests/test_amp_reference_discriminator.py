@@ -14,6 +14,24 @@ from gogo_learn.dreamwaq.amp_style import (
 )
 
 
+class AmpFeatureMaskTest(unittest.TestCase):
+    def test_feature_ablation_masks_only_requested_amp_fields(self) -> None:
+        from gogo_learn.dreamwaq.amp_rsl_rl import apply_amp_feature_ablation
+
+        state = torch.arange(31, dtype=torch.float32).repeat(2, 1)
+        masked = apply_amp_feature_ablation(state, "no_base_height")
+        self.assertTrue(torch.equal(masked[:, :30], state[:, :30]))
+        self.assertTrue(torch.equal(masked[:, 30:], torch.zeros(2, 1)))
+
+        masked = apply_amp_feature_ablation(state, "no_base_lin_vel")
+        self.assertTrue(torch.equal(masked[:, :12], state[:, :12]))
+        self.assertTrue(torch.equal(masked[:, 12:15], torch.zeros(2, 3)))
+        self.assertTrue(torch.equal(masked[:, 15:], state[:, 15:]))
+
+        with self.assertRaises(ValueError):
+            apply_amp_feature_ablation(state, "bad")
+
+
 class AmpReferenceDiscriminatorTest(unittest.TestCase):
     def test_default_architecture_matches_isaacgym_reference(self) -> None:
         discriminator = AMPDiscriminator(state_dim=31)

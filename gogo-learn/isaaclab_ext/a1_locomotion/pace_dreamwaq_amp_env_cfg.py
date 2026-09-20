@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import torch
+
 from pathlib import Path
 
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
+from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import SceneEntityCfg
@@ -12,6 +15,7 @@ from isaaclab.utils import configclass
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as mdp
 
 from . import mdp as gogo_mdp
+from gogo_learn.dreamwaq.amp_reward_config import AMP_FLAT_REWARDS, AMP_MIXED_REWARDS, apply_reward_weights
 from .env_cfg import GogoA1DreamWaQObservationsCfg
 from .pace_dreamwaq_mixed_terrain_env_cfg import (
     GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg,
@@ -23,6 +27,12 @@ from .pace_dreamwaq_reference_env_cfg import (
     GogoA1PaceDreamWaQReferencePlayEnvCfg,
 )
 
+
+
+def _lateral_vel_y_l2(env, asset_cfg) -> torch.Tensor:
+    """Penalize body-frame lateral velocity to reduce drift."""
+    asset = env.scene[asset_cfg.name]
+    return torch.square(asset.data.root_lin_vel_b[:, 1])
 
 AMP_JOINT_ORDER = (
     "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
@@ -136,6 +146,10 @@ class A1DreamWaQAMPContinuationObservationsCfg(GogoA1DreamWaQObservationsCfg):
             func=mdp.joint_pos,
             params={"asset_cfg": SceneEntityCfg("robot", joint_names=AMP_JOINT_ORDER, preserve_order=True)},
         )
+        foot_pos_body = ObsTerm(
+            func=gogo_mdp.amp_foot_pos_body,
+            params={"asset_cfg": SceneEntityCfg("robot", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True)},
+        )
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
         joint_vel = ObsTerm(
@@ -165,8 +179,10 @@ class GogoA1PaceDreamWaQAMPContinuationEnvCfg(
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
         self.scene.terrain.max_init_terrain_level = 1
         _apply_amp_robustness_randomization(self)
-        self.amp_expert_state_initialization = False
-        self.amp_expert_manifest_path = ""
+        # 更丰富的命令采样：缩短重采样时间，增加速度变化频率
+        self.commands.base_velocity.resampling_time_range = (4.0, 8.0)
+        # 集中奖励配置：必须在 __post_init__ 最后调用
+        apply_reward_weights(self, AMP_MIXED_REWARDS)
 
 
 @configclass
@@ -180,18 +196,21 @@ class GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg(GogoA1PaceDreamWaQAMPContinuat
         self.amp_expert_state_initialization = True
         self.amp_expert_manifest_path = str(
             Path(__file__).resolve().parents[2]
-            / "data/amp/a1_pace_mpc_v3_actual_merged_mid_speed_20260909/manifest.json"
+            / "data/amp/a1_mocap_reference_43d/manifest.json"
         )
+        # Stage 1b：重新开启域随机化，测试步态鲁棒性
         # strict-reference flat mode disables reset-mode external forces
         # so the robot starts from a clean expert state.
-        self.events.base_external_force_torque = None
-        self.events.push_robot = None
-        # 姿态保持：平地 AMP 需要比 MixedTerrain 更强的姿态约束
-        self.rewards.flat_orientation_l2.weight = -0.4
-        self.rewards.ang_vel_xy_l2.weight = -0.10
-        # 垂直稳定性：抑制弹跳和高度波动
-        self.rewards.lin_vel_z_l2.weight = -4.0
-        self.rewards.base_height_l2.weight = -2.0
+        # Reference has push and domain randomization enabled
+        pass
+        # 对齐参考 AMP_for_hardware 的命令采样范围
+        cmd = self.commands.base_velocity
+        cmd.heading_command = False  # 直接给角速度，不走 heading 间接转换
+        cmd.ranges.lin_vel_x = (-1.0, 2.0)   # 参考范围：前进可达 2.0
+        cmd.ranges.lin_vel_y = (-0.3, 0.3)   # 参考范围：横移只给 ±0.3
+        cmd.ranges.ang_vel_z = (-1.5, 1.5)   # 参考范围：yaw ±1.57
+        # 集中奖励配置：必须在 __post_init__ 最后调用
+        apply_reward_weights(self, AMP_FLAT_REWARDS)
 
 
 @configclass
@@ -222,6 +241,25 @@ class GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg(
 # 显式命名的严格 Reference 诊断别名，避免与默认 continuation 任务混淆。
 GogoA1PaceDreamWaQAMPReferenceEnvCfg = GogoA1PaceDreamWaQAMPEnvCfg
 GogoA1PaceDreamWaQAMPReferencePlayEnvCfg = GogoA1PaceDreamWaQAMPPlayEnvCfg
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -42,6 +42,16 @@ def _write_motion(path: Path, *, frame_count: int = 6, frame_duration: float = 0
 
 
 class AMPMotionDatasetTest(unittest.TestCase):
+    def test_excluded_styles_are_not_sampled(self) -> None:
+        from gogo_learn.dreamwaq.amp_style import AMPExpertDataset, STYLE_TO_ID
+
+        dataset = AMPExpertDataset(
+            Path(__file__).resolve().parents[1] / "data/amp/a1_pace_mpc_v1/manifest.json",
+            device="cpu",
+            excluded_styles={"stand"},
+        )
+        self.assertNotIn(STYLE_TO_ID["stand"], dataset.transitions)
+
     def test_legacy_loader_reorders_leg_blocks_to_amp_order(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "pace.npy.txt"

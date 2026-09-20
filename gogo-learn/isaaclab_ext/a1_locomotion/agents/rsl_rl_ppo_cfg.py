@@ -48,16 +48,17 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
 
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
-        Path(__file__).resolve().parents[3] / "data/amp/a1_pace_mpc_v3_actual_merged_mid_speed_20260909/manifest.json"
+        Path(__file__).resolve().parents[3] / "data/amp/a1_mocap_reference_43d/manifest.json"
     )
-    amp_reward_coef: float = 0.5
+    amp_reward_coef: float = 2.0
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
     amp_discriminator_lr: float | None = None
     amp_replay_buffer_size: int = 1_000_000
-    amp_batch_size: int = 4096
+    amp_batch_size: int = 24576
     amp_gradient_penalty_coef: float = 10.0
     amp_instance_noise_std: float = 0.0
     amp_time_step: float = 1.0
+    amp_task_reward_lerp: float = 0.3
 
 
 @configclass
@@ -89,8 +90,6 @@ class GogoA1FlatStudentPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         desired_kl=0.01,
         max_grad_norm=1.0,
     )
-
-
 @configclass
 class GogoA1DreamWaQPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
@@ -820,7 +819,7 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
     max_iterations = 20_000
     save_interval = 500
     policy = GogoDreamWaQActorCriticCfg(
-        init_noise_std=0.6,
+        init_noise_std=1.0,
         min_action_std=0.10,
         max_action_std=2.0,
         actor_obs_normalization=True,
@@ -861,12 +860,13 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         cenet_kl_beta=1.0,
         cenet_reconstruction_target="current",
         adaboot=False,
-        amp_reward_coef=0.25,
+        amp_reward_coef=2.0,
+        amp_task_reward_lerp=0.3,
     )
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.policy.init_noise_std = 0.6
+        self.policy.init_noise_std = 1.0
         self.policy.actor_obs_normalization = True
         self.policy.critic_obs_normalization = True
         self.policy.velocity_target_normalization = True
@@ -877,7 +877,8 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         self.policy.cenet_decoder_hidden_dims = [64, 128]
         self.policy.detach_cenet_for_actor = True
         self.algorithm.adaboot = False
-        self.algorithm.amp_reward_coef = 0.25
+        self.algorithm.amp_reward_coef = 2.0
+        self.algorithm.amp_task_reward_lerp = 0.3
 
 
 @configclass
@@ -2536,4 +2537,3 @@ class GogoA1StairClimbFlatEdgeFrontFootOnlyX058X068PPORunnerCfg(
         desired_kl=0.00155,
         max_grad_norm=0.58,
     )
-

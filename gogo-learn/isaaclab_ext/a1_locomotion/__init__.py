@@ -2322,12 +2322,44 @@ gym.register(
 )
 
 gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-AMP-Flat-v0",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_amp_env_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationRunnerCfg"
+        ),
+    },
+)
+
+gym.register(
     id="Gogo-A1-PACE-DreamWaQ-AMP-Play-v0",
     entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-DreamWaQ-AMP-Flat-Play-v0",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_amp_env_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg"
+        ),
     },
 )
 

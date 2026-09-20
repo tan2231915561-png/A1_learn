@@ -64,8 +64,40 @@ def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
         agent_cfg.algorithm.amp_reward_coef = _parse_finite_float(
             "GOGO_AMP_REWARD_COEF", coefficient, minimum=0.0
         )
+    manifest = os.environ.get("GOGO_AMP_MANIFEST")
+    if manifest:
+        if not hasattr(agent_cfg.algorithm, "amp_manifest_path"):
+            raise ValueError("GOGO_AMP_MANIFEST is only valid for an AMP algorithm")
+        agent_cfg.algorithm.amp_manifest_path = str(Path(manifest).resolve())
+        print(f"[INFO] AMP manifest override: {agent_cfg.algorithm.amp_manifest_path}", flush=True)
         print(
             f"[INFO] AMP reward coefficient override: {agent_cfg.algorithm.amp_reward_coef:.6g}",
+            flush=True,
+        )
+    hidden_dims = os.environ.get("GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS")
+    if hidden_dims:
+        if not hasattr(agent_cfg.algorithm, "amp_discriminator_hidden_dims"):
+            raise ValueError("GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS is only valid for an AMP algorithm")
+        try:
+            parsed_dims = [int(part.strip()) for part in hidden_dims.replace(":", ",").split(",") if part.strip()]
+        except ValueError as exc:
+            raise ValueError(
+                "GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS must be comma-separated positive integers"
+            ) from exc
+        if not parsed_dims or any(width <= 0 for width in parsed_dims):
+            raise ValueError("GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS must contain positive integers")
+        agent_cfg.algorithm.amp_discriminator_hidden_dims = parsed_dims
+        print(f"[INFO] AMP discriminator hidden dims override: {parsed_dims}", flush=True)
+    instance_noise = os.environ.get("GOGO_AMP_INSTANCE_NOISE_STD")
+    if instance_noise:
+        if not hasattr(agent_cfg.algorithm, "amp_instance_noise_std"):
+            raise ValueError("GOGO_AMP_INSTANCE_NOISE_STD is only valid for an AMP algorithm")
+        agent_cfg.algorithm.amp_instance_noise_std = _parse_finite_float(
+            "GOGO_AMP_INSTANCE_NOISE_STD", instance_noise, minimum=0.0
+        )
+        print(
+            f"[INFO] AMP discriminator instance noise override: "
+            f"{agent_cfg.algorithm.amp_instance_noise_std:.6g}",
             flush=True,
         )
 

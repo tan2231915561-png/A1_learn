@@ -18,13 +18,29 @@ from tkinter import messagebox, ttk
 
 
 ROOT = Path(__file__).resolve().parent
-LAUNCHER = ROOT.parent / "run_windows_pace_dreamwaq_ab_from_scratch.cmd"
+LAUNCHER = ROOT.parent / "start_dreamwaq_training.cmd"
+REFERENCE_TASK = "Gogo-A1-PACE-DreamWaQ-Reference-v0"
+
+PRIMARY_CHART_SERIES = (
+    ("reward", "#34d399"),
+    ("velocity_error", "#60a5fa"),
+    ("base_contact", "#f87171"),
+)
+LOSS_CHART_SERIES = (
+    ("value_function", "#a78bfa"),
+    ("surrogate", "#f59e0b"),
+    ("cenet_estimation", "#06b6d4"),
+    ("cenet_reconstruction", "#ec4899"),
+    ("cenet_kl", "#84cc16"),
+)
 
 METRIC_PATTERNS = {
     "reward": re.compile(r"Mean reward:\s*([-+0-9.eE]+)"),
     "velocity_error": re.compile(r"Metrics/base_velocity/error_vel_xy:\s*([-+0-9.eE]+)"),
     "base_contact": re.compile(r"Episode_Termination/base_contact:\s*([-+0-9.eE]+)"),
     "timeout": re.compile(r"Episode_Termination/time_out:\s*([-+0-9.eE]+)"),
+    "value_function": re.compile(r"(?:Mean )?value_function(?: loss)?:\s*([-+0-9.eE]+)"),
+    "surrogate": re.compile(r"(?:Mean )?surrogate(?: loss)?:\s*([-+0-9.eE]+)"),
     "cenet_estimation": re.compile(r"(?:Mean )?cenet_estimation(?: loss)?:\s*([-+0-9.eE]+)"),
     "cenet_reconstruction": re.compile(r"(?:Mean )?cenet_reconstruction(?: loss)?:\s*([-+0-9.eE]+)"),
     "cenet_kl": re.compile(r"(?:Mean )?cenet_kl(?: loss)?:\s*([-+0-9.eE]+)"),
@@ -63,7 +79,6 @@ class TrainingConsole(tk.Tk):
         controls = ttk.LabelFrame(self, text="Experiment")
         controls.pack(fill="x", padx=12, pady=10)
 
-        self.mode = tk.StringVar(value="online_rms")
         self.preset = tk.StringVar(value="Fast")
         self.envs = tk.StringVar(value="512")
         self.iterations = tk.StringVar(value="50")
@@ -71,7 +86,6 @@ class TrainingConsole(tk.Tk):
         self.run_name = tk.StringVar(value="console_run")
         fields = [
             ("Preset", self.preset, ("Fast", "Balanced", "Debug")),
-            ("Normalization", self.mode, ("online_rms", "fixed_scale")),
             ("Environments", self.envs, None),
             ("Iterations", self.iterations, None),
             ("Seed", self.seed, None),
@@ -121,10 +135,19 @@ class TrainingConsole(tk.Tk):
                 value.pack(anchor="w", pady=(3, 0))
                 self.metric_labels[key] = value
 
-        chart_frame = ttk.LabelFrame(self, text="Trend")
-        chart_frame.pack(fill="both", expand=True, padx=12, pady=(0, 10))
-        self.chart = tk.Canvas(chart_frame, background="#ffffff", highlightthickness=0)
+        charts = ttk.Frame(self)
+        charts.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+        trend_frame = ttk.LabelFrame(charts, text="Task trend")
+        trend_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+        loss_frame = ttk.LabelFrame(charts, text="PPO and CENet losses")
+        loss_frame.grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+        charts.columnconfigure(0, weight=1)
+        charts.columnconfigure(1, weight=1)
+        charts.rowconfigure(0, weight=1)
+        self.chart = tk.Canvas(trend_frame, background="#ffffff", highlightthickness=0)
         self.chart.pack(fill="both", expand=True, padx=8, pady=8)
+        self.loss_chart = tk.Canvas(loss_frame, background="#ffffff", highlightthickness=0)
+        self.loss_chart.pack(fill="both", expand=True, padx=8, pady=8)
 
         log_frame = ttk.LabelFrame(self, text="Training log")
         log_frame.pack(fill="both", expand=True, padx=12, pady=(0, 10))
@@ -156,7 +179,7 @@ class TrainingConsole(tk.Tk):
                 "GOGO_RUN_NAME": self.run_name.get().strip() or "console_run",
             }
         )
-        command = ["cmd", "/c", str(LAUNCHER), self.mode.get()]
+        command = ["cmd", "/c", str(LAUNCHER)]
         self.process = subprocess.Popen(
             command,
             cwd=str(ROOT.parent),
@@ -231,11 +254,14 @@ class TrainingConsole(tk.Tk):
         self._draw_chart()
 
     def _draw_chart(self) -> None:
-        self.chart.delete("all")
-        width = max(self.chart.winfo_width(), 300)
-        height = max(self.chart.winfo_height(), 180)
-        self.chart.create_text(12, 12, anchor="nw", fill="#d1d5db", text="velocity error / reward / contact termination")
-        series = [("velocity_error", "#60a5fa"), ("reward", "#34d399"), ("base_contact", "#f87171")]
+        self._draw_series(self.chart, PRIMARY_CHART_SERIES, "reward / velocity error / base contact")
+        self._draw_series(self.loss_chart, LOSS_CHART_SERIES, "PPO and CENet losses")
+
+    def _draw_series(self, canvas: tk.Canvas, series, title: str) -> None:
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 300)
+        height = max(canvas.winfo_height(), 180)
+        canvas.create_text(12, 12, anchor="nw", fill="#6b7280", text=title)
         visible = [self.history[key] for key, _ in series if self.history[key]]
         if not visible:
             return
@@ -252,8 +278,8 @@ class TrainingConsole(tk.Tk):
                 x = 45 + (width - 65) * index / max(1, len(values) - 1)
                 y = height - 25 - (height - 55) * (value - low) / (high - low)
                 points.extend((x, y))
-            self.chart.create_line(*points, fill=color, width=2, smooth=True)
-            self.chart.create_text(width - 10, 20 + 18 * series.index((key, color)), anchor="e", fill=color, text=key)
+            canvas.create_line(*points, fill=color, width=2, smooth=True)
+            canvas.create_text(width - 10, 20 + 18 * series.index((key, color)), anchor="e", fill=color, text=key)
 
     def _process_finished(self) -> None:
         if self.process is None:

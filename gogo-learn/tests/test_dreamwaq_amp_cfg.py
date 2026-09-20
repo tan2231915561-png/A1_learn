@@ -110,12 +110,19 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         env_cfg = GogoA1PaceDreamWaQAMPContinuationEnvCfg()
         runner_cfg = GogoA1PaceDreamWaQAMPContinuationRunnerCfg()
 
-        self.assertEqual(env_cfg.scene.terrain.max_init_terrain_level, 3)
+        self.assertEqual(env_cfg.scene.terrain.max_init_terrain_level, 1)
+        self.assertIsNotNone(env_cfg.events.push_robot)
+        self.assertIsNotNone(env_cfg.events.base_external_force_torque)
+        self.assertIsNotNone(env_cfg.events.actuator_gains)
+        self.assertEqual(env_cfg.events.push_robot.interval_range_s, (6.0, 10.0))
+        self.assertEqual(env_cfg.events.physics_material.params["static_friction_range"], (0.55, 1.25))
+        self.assertEqual(env_cfg.events.add_base_mass.params["mass_distribution_params"], (-0.75, 1.5))
         self.assertTrue(runner_cfg.policy.actor_obs_normalization)
         self.assertFalse(runner_cfg.policy.history_includes_current)
         self.assertEqual(runner_cfg.policy.cenet_decoder_hidden_dims, [64, 128])
         self.assertEqual(runner_cfg.policy.critic_velocity_slice, (45, 48))
         self.assertEqual(runner_cfg.algorithm.class_name, "DreamWaQAMPPPO")
+        self.assertEqual(runner_cfg.algorithm.amp_reward_coef, 0.25)
 
     def test_amp_branch_keeps_reference_mixed_terrain_distribution(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPEnvCfg()

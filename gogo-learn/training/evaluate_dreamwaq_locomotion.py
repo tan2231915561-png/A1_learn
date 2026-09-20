@@ -182,13 +182,34 @@ def main() -> int:
         env = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
         print("[INFO] Evaluation vector environment ready", flush=True)
 
-        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-        print("[INFO] Evaluation runner ready", flush=True)
-        # 评估只恢复策略权重；不要要求训练侧 optimizer/AMP 专家数据存在。
-        runner.load(args.checkpoint, load_optimizer=False)
+        if agent_cfg.class_name in {"DreamWaQOnPolicyRunner", "DreamWaQAMPOnPolicyRunner"}:
+            # DreamWaQ uses one combined actor/critic module.  RSL-RL 4's generic
+            # actor/critic converter cannot reconstruct this legacy contract.
+            from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+            policy_cfg = agent_cfg.policy.to_dict()
+            policy_cfg.pop("class_name", None)
+            policy_nn = DreamWaQActorCritic(
+                env.get_observations(),
+                agent_cfg.obs_groups,
+                env.num_actions,
+                **policy_cfg,
+            ).to(env.unwrapped.device)
+            loaded = torch.load(args.checkpoint, map_location=env.unwrapped.device, weights_only=False)
+            state_dict = loaded.get("model_state_dict")
+            if not isinstance(state_dict, dict):
+                raise ValueError("DreamWaQ checkpoint has no model_state_dict")
+            policy_nn.load_state_dict(state_dict, strict=True)
+            policy_nn.eval()
+            policy = policy_nn.act_inference
+        else:
+            runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+            print("[INFO] Evaluation runner ready", flush=True)
+            # 评估只恢复策略权重；不要要求训练侧 optimizer/AMP 专家数据存在。
+            runner.load(args.checkpoint, load_optimizer=False)
+            policy_nn = runner.alg.policy
+            policy = runner.get_inference_policy(device=env.unwrapped.device)
         print(f"[INFO] Evaluation checkpoint loaded: {args.checkpoint}", flush=True)
-        policy = runner.get_inference_policy(device=env.unwrapped.device)
-        policy_nn = runner.alg.policy
 
         base_env = env.unwrapped
         robot = base_env.scene["robot"]

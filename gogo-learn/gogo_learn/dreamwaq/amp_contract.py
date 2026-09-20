@@ -5,8 +5,8 @@ from __future__ import annotations
 import torch
 
 
-AMP_STATE_DIM = 31
-AMP_TRANSITION_DIM = 62
+AMP_STATE_DIM = 43
+AMP_TRANSITION_DIM = 86
 
 
 def _check_component(value: torch.Tensor, width: int, name: str) -> None:
@@ -27,14 +27,16 @@ def _broadcast_components(*components: tuple[torch.Tensor, int, str]) -> list[to
 
 def pack_amp_state(
     dof_pos: torch.Tensor,
+    foot_pos: torch.Tensor,
     base_lin_vel: torch.Tensor,
     base_ang_vel: torch.Tensor,
     dof_vel: torch.Tensor,
     base_height: torch.Tensor,
 ) -> torch.Tensor:
-    """按参考 IsaacGym 顺序打包 31 维 AMP state。"""
+    """按参考 IsaacGym 顺序打包 43 维 AMP state。"""
     values = _broadcast_components(
         (dof_pos, 12, "dof_pos"),
+        (foot_pos, 12, "foot_pos"),
         (base_lin_vel, 3, "base_lin_vel"),
         (base_ang_vel, 3, "base_ang_vel"),
         (dof_vel, 12, "dof_vel"),
@@ -96,3 +98,5 @@ __all__ = [
     "pack_amp_transition",
     "replace_terminal_next_state",
 ]
+
+

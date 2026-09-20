@@ -12,6 +12,7 @@ from tests.pace_test_app import simulation_app  # noqa: F401
 from gogo_learn.dreamwaq.amp_contract import AMP_STATE_DIM
 from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO
 from gogo_learn.dreamwaq.amp_style import AMPDiscriminator, AMPStateNormalizer
+from gogo_learn.dreamwaq.amp_rsl_rl import terrain_amp_weight
 
 
 class _ExpertStub:
@@ -20,6 +21,18 @@ class _ExpertStub:
 
 
 class AmpReferenceAlgorithmTest(unittest.TestCase):
+    def test_terrain_amp_weight_decreases_with_level_and_respects_floor(self) -> None:
+        levels = torch.tensor([0, 1, 2, 3, 4])
+        weights = terrain_amp_weight(levels, max_level=5, base_weight=0.25, min_weight=0.02)
+        self.assertTrue(torch.all(weights[:-1] >= weights[1:]))
+        self.assertAlmostEqual(float(weights[0]), 0.25)
+        self.assertAlmostEqual(float(weights[-1]), 0.02)
+
+    def test_terrain_amp_weight_handles_single_level(self) -> None:
+        levels = torch.tensor([0, 9])
+        weights = terrain_amp_weight(levels, max_level=1, base_weight=0.5, min_weight=0.05)
+        self.assertTrue(torch.equal(weights, torch.full((2,), 0.05)))
+
     @staticmethod
     def _make_observation(batch_size: int = 4) -> TensorDict:
         return TensorDict(

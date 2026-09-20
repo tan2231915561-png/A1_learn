@@ -38,7 +38,7 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
     避免判别器把 reset 后的初始姿态当作终止帧。
     """
 
-    AMP_STATE_DIM = 31
+    AMP_STATE_DIM = 43
     AMP_JOINT_ORDER = (
         "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
         "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
@@ -57,102 +57,99 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         self._amp_joint_ids, resolved_names = self.scene["robot"].find_joints(
             list(self.AMP_JOINT_ORDER), preserve_order=True
         )
+        self._amp_foot_body_ids, foot_names = self.scene["robot"].find_bodies(
+            ["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True
+        )
         if tuple(resolved_names) != self.AMP_JOINT_ORDER:
             raise RuntimeError(
                 "AMP joint order does not match the reference contract: "
                 f"expected {self.AMP_JOINT_ORDER}, got {tuple(resolved_names)}"
             )
         self._amp_expert_reset_enabled = bool(getattr(self.cfg, "amp_expert_state_initialization", False))
-        self._amp_expert_reset_frames: dict[str, torch.Tensor] | None = None
+        self._amp_expert_reset_frames: dict[int, list[dict[str, torch.Tensor]]] | None = None
         if self._amp_expert_reset_enabled:
             manifest = str(getattr(self.cfg, "amp_expert_manifest_path", ""))
             self._amp_expert_reset_frames = self._load_flat_expert_reset_frames(manifest)
-            print(
-                "[INFO] AMP flat expert state initialization enabled: "
-                f"valid_frames={self._amp_expert_reset_frames['joint_pos'].shape[0]}",
-                flush=True,
-            )
+            total = sum(len(v) for v in self._amp_expert_reset_frames.values())
+            print(f"[INFO] AMP flat expert state init: {total} valid frames across {len(self._amp_expert_reset_frames)} styles", flush=True)
 
-    def _load_flat_expert_reset_frames(self, manifest_path: str) -> dict[str, torch.Tensor]:
+    def _load_flat_expert_reset_frames(self, manifest_path: str) -> dict[int, list[dict[str, torch.Tensor]]]:
         if not manifest_path:
-            raise ValueError("flat AMP expert initialization requires amp_expert_manifest_path")
+            raise ValueError("flat AMP expert init requires amp_expert_manifest_path")
+        from gogo_learn.dreamwaq.amp_style import STYLE_TO_ID
         manifest_file = Path(manifest_path).expanduser().resolve()
-        if not manifest_file.is_file():
-            raise FileNotFoundError(f"AMP expert manifest does not exist: {manifest_file}")
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-        frames: list[ExpertResetFrame] = []
-        for style_files in manifest.get("styles", {}).values():
-            for filename in style_files:
+        frames_by_style: dict[int, list[dict[str, torch.Tensor]]] = {}
+        for style_name, style_id in STYLE_TO_ID.items():
+            if style_id == 0 or style_name not in manifest.get("styles", {}):
+                continue
+            for filename in manifest["styles"][style_name]:
                 data = np.load(manifest_file.parent / filename)
-                required = (
-                    "joint_pos", "joint_vel", "root_pos", "root_quat_xyzw",
-                    "base_lin_vel", "base_ang_vel", "foot_pos_body", "foot_contact",
-                )
-                missing = [name for name in required if name not in data]
-                if missing:
-                    raise ValueError(f"AMP expert file {filename} is missing {missing}")
-                for index in range(int(data["joint_pos"].shape[0])):
+                required = ("joint_pos","joint_vel","root_pos","root_quat_xyzw","base_lin_vel","base_ang_vel","foot_pos_body","foot_contact")
+                if any(k not in data for k in required):
+                    continue
+                for i in range(int(data["joint_pos"].shape[0])):
                     frame = ExpertResetFrame(
-                        joint_pos=data["joint_pos"][index],
-                        joint_vel=data["joint_vel"][index],
-                        root_pos=data["root_pos"][index],
-                        root_quat_xyzw=data["root_quat_xyzw"][index],
-                        base_lin_vel=data["base_lin_vel"][index],
-                        base_ang_vel=data["base_ang_vel"][index],
-                        foot_pos_body=data["foot_pos_body"][index],
-                        foot_contact=data["foot_contact"][index],
+                        joint_pos=data["joint_pos"][i], joint_vel=data["joint_vel"][i],
+                        root_pos=data["root_pos"][i], root_quat_xyzw=data["root_quat_xyzw"][i],
+                        base_lin_vel=data["base_lin_vel"][i], base_ang_vel=data["base_ang_vel"][i],
+                        foot_pos_body=data["foot_pos_body"][i].reshape(4, 3), foot_contact=data["foot_contact"][i],
                     )
                     try:
-                        frame = validate_expert_reset_frame(frame)
+                        frame = validate_expert_reset_frame(frame, min_support_feet=0)
                     except ValueError:
                         continue
-                    root_pos = recenter_flat_root_position(frame.root_pos)
-                    root_pos = recompute_flat_root_height(root_pos, terrain_height=0.0)
-                    if not check_flat_foot_support(root_pos, frame.foot_pos_body, frame.foot_contact):
-                        continue
-                    frames.append(
-                        ExpertResetFrame(
-                            joint_pos=frame.joint_pos,
-                            joint_vel=frame.joint_vel,
-                            root_pos=root_pos,
-                            root_quat_xyzw=adapt_flat_orientation(frame.root_quat_xyzw),
-                            base_lin_vel=frame.base_lin_vel,
-                            base_ang_vel=frame.base_ang_vel,
-                            foot_pos_body=frame.foot_pos_body,
-                            foot_contact=frame.foot_contact,
-                        )
-                    )
-        if not frames:
+                    rp = recenter_flat_root_position(frame.root_pos)
+                    rp = recompute_flat_root_height(rp, terrain_height=0.0)
+                    rq = adapt_flat_orientation(frame.root_quat_xyzw)
+                    frames_by_style.setdefault(style_id, []).append({
+                        "joint_pos": torch.as_tensor(frame.joint_pos, dtype=torch.float32, device=self.device),
+                        "joint_vel": torch.as_tensor(frame.joint_vel, dtype=torch.float32, device=self.device),
+                        "root_pos": torch.as_tensor(rp, dtype=torch.float32, device=self.device),
+                        "root_quat_xyzw": torch.as_tensor(rq, dtype=torch.float32, device=self.device),
+                        "base_lin_vel": torch.as_tensor(frame.base_lin_vel, dtype=torch.float32, device=self.device),
+                        "base_ang_vel": torch.as_tensor(frame.base_ang_vel, dtype=torch.float32, device=self.device),
+                    })
+        if not frames_by_style:
             raise ValueError("AMP expert manifest has no valid flat reset frames")
-        return {
-            "joint_pos": torch.as_tensor(np.stack([frame.joint_pos for frame in frames]), dtype=torch.float32, device=self.device),
-            "joint_vel": torch.as_tensor(np.stack([frame.joint_vel for frame in frames]), dtype=torch.float32, device=self.device),
-            "root_pos": torch.as_tensor(np.stack([frame.root_pos for frame in frames]), dtype=torch.float32, device=self.device),
-            "root_quat_xyzw": torch.as_tensor(np.stack([frame.root_quat_xyzw for frame in frames]), dtype=torch.float32, device=self.device),
-            "base_lin_vel": torch.as_tensor(np.stack([frame.base_lin_vel for frame in frames]), dtype=torch.float32, device=self.device),
-            "base_ang_vel": torch.as_tensor(np.stack([frame.base_ang_vel for frame in frames]), dtype=torch.float32, device=self.device),
-        }
+        return frames_by_style
 
     def _apply_flat_expert_reset(self, env_ids: torch.Tensor) -> None:
         if not self._amp_expert_reset_enabled or self._amp_expert_reset_frames is None or env_ids.numel() == 0:
             return
-        frames = self._amp_expert_reset_frames
-        sample_ids = torch.randint(frames["joint_pos"].shape[0], (env_ids.numel(),), device=self.device)
+        try:
+            command = self.command_manager.get_command("base_velocity")
+        except (KeyError, AttributeError):
+            return
+        from isaaclab_ext.a1_locomotion.mdp import amp_style_ids_from_commands
+        all_style_ids = amp_style_ids_from_commands(command.detach())
+        style_ids = all_style_ids[env_ids]
         robot = self.scene["robot"]
-        joint_pos = frames["joint_pos"][sample_ids]
-        joint_vel = frames["joint_vel"][sample_ids]
-        root_pos = frames["root_pos"][sample_ids].clone()
-        root_pos[:, :2] += self.scene.env_origins[env_ids, :2]
-        root_pos[:, 2] += self.scene.env_origins[env_ids, 2]
-        quat_xyzw = frames["root_quat_xyzw"][sample_ids]
-        root_quat_wxyz = torch.cat((quat_xyzw[:, 3:4], quat_xyzw[:, :3]), dim=-1)
-        root_vel_body = torch.cat((frames["base_lin_vel"][sample_ids], frames["base_ang_vel"][sample_ids]), dim=-1)
-        root_vel_world = root_vel_body.clone()
-        root_vel_world[:, :3] = math_utils.quat_apply(root_quat_wxyz, root_vel_body[:, :3])
-        root_vel_world[:, 3:] = math_utils.quat_apply(root_quat_wxyz, root_vel_body[:, 3:])
-        robot.write_root_pose_to_sim(torch.cat((root_pos, root_quat_wxyz), dim=-1), env_ids=env_ids)
-        robot.write_root_velocity_to_sim(root_vel_world, env_ids=env_ids)
-        robot.write_joint_state_to_sim(joint_pos, joint_vel, joint_ids=self._amp_joint_ids, env_ids=env_ids)
+        for sid in torch.unique(style_ids).tolist():
+            sid = int(sid)
+            mask = style_ids == sid
+            env_subset = env_ids[mask]
+            frame_pool = self._amp_expert_reset_frames.get(sid)
+            if frame_pool is None or env_subset.numel() == 0:
+                continue
+            n = env_subset.numel()
+            sample_ids = torch.randint(len(frame_pool), (n,), device=self.device)
+            jp = torch.stack([frame_pool[i]["joint_pos"] for i in sample_ids.tolist()])
+            jv = torch.stack([frame_pool[i]["joint_vel"] for i in sample_ids.tolist()])
+            rp = torch.stack([frame_pool[i]["root_pos"] for i in sample_ids.tolist()])
+            rq = torch.stack([frame_pool[i]["root_quat_xyzw"] for i in sample_ids.tolist()])
+            rp = rp.clone()
+            rp[:, :2] += self.scene.env_origins[env_subset, :2]
+            rp[:, 2] += self.scene.env_origins[env_subset, 2]
+            blv = torch.stack([frame_pool[i]["base_lin_vel"] for i in sample_ids.tolist()])
+            bav = torch.stack([frame_pool[i]["base_ang_vel"] for i in sample_ids.tolist()])
+            quat_wxyz = torch.cat((rq[:, 3:4], rq[:, :3]), dim=-1)
+            rvw = torch.cat((blv, bav), dim=-1)
+            rvw[:, :3] = math_utils.quat_apply(quat_wxyz, rvw[:, :3])
+            rvw[:, 3:] = math_utils.quat_apply(quat_wxyz, rvw[:, 3:])
+            robot.write_root_pose_to_sim(torch.cat((rp, quat_wxyz), dim=-1), env_ids=env_subset)
+            robot.write_root_velocity_to_sim(rvw, env_ids=env_subset)
+            robot.write_joint_state_to_sim(jp, jv, joint_ids=self._amp_joint_ids, env_ids=env_subset)
 
     def _base_height_relative(self) -> torch.Tensor:
         """计算 root z 与局部地形高度均值之差，并清理无效射线。"""
@@ -174,10 +171,19 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         return root_z - terrain_z
 
     def get_amp_observations(self) -> torch.Tensor:
-        """返回参考顺序的 `dof_pos + v + w + dof_vel + base_height`。"""
+        """返回参考顺序的 `dof_pos + foot_pos + v + w + dof_vel + base_height`。"""
         robot = self.scene["robot"]
+        foot_pos_w = robot.data.body_pos_w[:, self._amp_foot_body_ids, :]
+        root_pos_w = robot.data.root_pos_w[:, None, :]
+        offsets_w = foot_pos_w - root_pos_w
+        root_quat = robot.data.root_quat_w[:, None, :].expand(-1, offsets_w.shape[1], -1)
+        from isaaclab.utils import math as math_utils
+        offsets_b = math_utils.quat_rotate_inverse(
+            root_quat.reshape(-1, 4), offsets_w.reshape(-1, 3)
+        ).reshape(offsets_w.shape[0], -1)
         return pack_amp_state(
             robot.data.joint_pos[:, self._amp_joint_ids],
+            offsets_b,
             robot.data.root_lin_vel_b,
             robot.data.root_ang_vel_b,
             robot.data.joint_vel[:, self._amp_joint_ids],
@@ -208,3 +214,8 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         extras["amp_terminal_state"] = self._amp_terminal_state.clone()
         extras["amp_terminal_mask"] = self._amp_terminal_mask.clone()
         return obs, rewards, terminated, truncated, extras
+
+
+
+
+

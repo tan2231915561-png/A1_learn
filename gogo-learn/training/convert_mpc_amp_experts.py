@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import shutil
 import sys
+import re
 
 import numpy as np
 
@@ -31,6 +32,37 @@ STYLE_BY_NAME = {
     "mixed_left": "mixed_left",
     "mixed_right": "mixed_right",
 }
+
+
+def style_for_name(name: str) -> str | None:
+    if name in STYLE_BY_NAME:
+        return STYLE_BY_NAME[name]
+    for prefix, style in STYLE_BY_NAME.items():
+        if name.startswith(prefix + "_"):
+            return style
+    match = re.fullmatch(r"forward_(\d+(?:\.\d+)?)", name)
+    if match:
+        speed = float(match.group(1))
+        return "forward_slow" if speed <= 0.3 else ("forward_fast" if speed >= 0.9 else "forward_medium")
+    if name.startswith("backward_"):
+        return "backward"
+    if name.startswith("lateral_left_"):
+        return "lateral_left"
+    if name.startswith("lateral_right_"):
+        return "lateral_right"
+    if name.startswith("turn_left_"):
+        return "turn_left"
+    if name.startswith("turn_right_"):
+        return "turn_right"
+    if name == "mixed_forward_left":
+        return "mixed_left"
+    if name == "mixed_forward_right":
+        return "mixed_right"
+    if name == "mixed_backward_left":
+        return "mixed_left"
+    if name == "mixed_backward_right":
+        return "mixed_right"
+    return None
 
 HARD_LIMIT_LOWER = np.array([-0.802851455917, -1.0471975512, -2.6965336943] * 4)
 HARD_LIMIT_UPPER = np.array([0.802851455917, 4.18879020479, -0.916297857297] * 4)
@@ -72,6 +104,8 @@ def convert_one(path: Path, output: Path, *, target_fps: float) -> dict:
     foot_pos_raw = np.asarray([sample["foot_pos_body"] for sample in samples], dtype=np.float64)
     base_lin_raw = np.asarray([sample["base_lin_vel_b"] for sample in samples], dtype=np.float64)
     base_ang_raw = np.asarray([sample["base_ang_vel_b"] for sample in samples], dtype=np.float64)
+    base_pos_raw = np.asarray([sample["base_pos_w"] for sample in samples], dtype=np.float64)
+    base_quat_raw = np.asarray([sample["base_quat_xyzw"] for sample in samples], dtype=np.float64)
     base_height_raw = np.asarray([sample["base_height"] for sample in samples], dtype=np.float64)
     contact_raw = np.asarray([sample["foot_contact"] for sample in samples], dtype=np.float64)
 
@@ -80,6 +114,10 @@ def convert_one(path: Path, output: Path, *, target_fps: float) -> dict:
     foot_pos_body = _interp(foot_pos_raw.reshape(len(samples), 12), t, target_t).reshape(-1, 4, 3)
     base_lin_vel = _interp(base_lin_raw, t, target_t)
     base_ang_vel = _interp(base_ang_raw, t, target_t)
+    root_pos = _interp(base_pos_raw, t, target_t)
+    root_pos[:, :2] -= root_pos[0, :2]
+    root_quat_xyzw = _interp(base_quat_raw, t, target_t)
+    root_quat_xyzw /= np.linalg.norm(root_quat_xyzw, axis=1, keepdims=True).clip(min=1.0e-8)
     base_height = np.interp(target_t, t, base_height_raw)
     nearest = np.searchsorted(t, target_t, side="left").clip(0, len(t) - 1)
     foot_contact = contact_raw[nearest] >= 0.5
@@ -97,7 +135,7 @@ def convert_one(path: Path, output: Path, *, target_fps: float) -> dict:
         output,
         schema=np.array("gogo_a1_pace_amp_motion/v2"),
         name=np.array(metadata["name"]),
-        style=np.array(STYLE_BY_NAME[metadata["name"]]),
+        style=np.array(style_for_name(metadata["name"])),
         fps=np.array(target_fps),
         joint_names=np.asarray(AMP_JOINT_ORDER),
         command_b=command,
@@ -108,11 +146,13 @@ def convert_one(path: Path, output: Path, *, target_fps: float) -> dict:
         foot_contact=foot_contact,
         base_lin_vel=base_lin_vel,
         base_ang_vel=base_ang_vel,
+        root_pos=root_pos,
+        root_quat_xyzw=root_quat_xyzw,
         root_height=base_height,
     )
     return {
         "name": metadata["name"],
-        "style": STYLE_BY_NAME[metadata["name"]],
+        "style": style_for_name(metadata["name"]),
         "command_b": command.tolist(),
         "source": str(path.resolve()),
         "source_sha256": sha256(path),
@@ -151,12 +191,12 @@ def main() -> int:
     )
 
     for path in sorted(args.source.glob("*.jsonl")):
-        if path.stem not in STYLE_BY_NAME:
+        if style_for_name(path.stem) is None:
             continue
         output_path = args.output / f"{path.stem}.npz"
         record = convert_one(path, output_path, target_fps=50.0)
         records.append(record)
-        styles[record["style"]] = [output_path.name]
+        styles.setdefault(record["style"], []).append(output_path.name)
 
     required_styles = {"stand", *STYLE_BY_NAME.values()}
     missing = sorted(required_styles - styles.keys())
