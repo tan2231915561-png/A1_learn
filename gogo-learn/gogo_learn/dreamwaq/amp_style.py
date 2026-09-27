@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import os
 
 import numpy as np
 import torch
@@ -138,17 +139,8 @@ def _motion_state(data) -> np.ndarray:
             raise ValueError(f"saved AMP state must have shape (N, 31) or (N, 43), got {state.shape}")
         if state.shape[0] < 2 or not np.isfinite(state).all():
             raise ValueError("saved AMP state must contain at least two finite frames")
-        # Upgrade 31D to 43D by inserting foot_pos_body after joint_pos
-        if state.shape[1] == 31 and "foot_pos_body" in data:
-            foot_pos = np.asarray(data["foot_pos_body"], dtype=np.float32)
-            if foot_pos.ndim == 3 and foot_pos.shape[:2] == (state.shape[0], 4):
-                foot_pos = foot_pos.reshape(state.shape[0], 12)
-            if foot_pos.ndim == 2 and foot_pos.shape == (state.shape[0], 12) and np.isfinite(foot_pos).all():
-                state = np.concatenate([
-                    state[:, 0:12],
-                    foot_pos,
-                    state[:, 12:31],
-                ], axis=1)
+        # foot_pos_body may still be present for expert-reset validation, but
+        # it is not part of the 31D discriminator state contract.
         return state
 
     joint_pos = np.asarray(data["joint_pos"], dtype=np.float32)
@@ -178,6 +170,34 @@ def _motion_state(data) -> np.ndarray:
     return state
 
 
+def _expert_frame_mask(state: np.ndarray) -> np.ndarray:
+    """Return frames that are physically plausible for the 31D A1 AMP state.
+
+    The filter is opt-in because the reference implementation does not impose
+    these bounds.  It targets capture transients and isolated velocity spikes,
+    while preserving the complete command/style pool.
+    """
+
+    if state.ndim != 2 or state.shape[1] != 31:
+        raise ValueError(f"expert frame filtering expects [N, 31], got {state.shape}")
+    valid = np.isfinite(state).all(axis=1)
+    if not bool(os.environ.get("GOGO_AMP_FILTER_ABNORMAL_FRAMES", "0") in {"1", "true", "True", "yes", "Yes"}):
+        return valid
+
+    min_height = float(os.environ.get("GOGO_AMP_EXPERT_MIN_HEIGHT", "0.20"))
+    max_joint_velocity = float(os.environ.get("GOGO_AMP_EXPERT_MAX_JOINT_VEL", "15.0"))
+    max_lin_velocity = float(os.environ.get("GOGO_AMP_EXPERT_MAX_LIN_VEL", "3.0"))
+    max_ang_velocity = float(os.environ.get("GOGO_AMP_EXPERT_MAX_ANG_VEL", "6.0"))
+    if min_height < 0.0 or max_joint_velocity <= 0.0 or max_lin_velocity <= 0.0 or max_ang_velocity <= 0.0:
+        raise ValueError("AMP expert frame filter thresholds must be positive")
+
+    valid &= state[:, 30] >= min_height
+    valid &= np.max(np.abs(state[:, 18:30]), axis=1) <= max_joint_velocity
+    valid &= np.linalg.norm(state[:, 12:15], axis=1) <= max_lin_velocity
+    valid &= np.linalg.norm(state[:, 15:18], axis=1) <= max_ang_velocity
+    return valid
+
+
 class AMPExpertDataset:
     def __init__(
         self,
@@ -194,7 +214,7 @@ class AMPExpertDataset:
         if schema == "gogo_a1_pace_amp/v3" and manifest.get("amp_state_source") != "actual_robot_state":
             raise ValueError("v3 AMP manifest must declare amp_state_source=actual_robot_state")
         if int(manifest.get("amp_state_dim", 0)) not in (31, 43):
-            raise ValueError("AMP manifest must declare amp_state_dim=31")
+            raise ValueError("AMP manifest must declare amp_state_dim=31 or 43")
         self.device = torch.device(device)
         excluded_styles = set(excluded_styles or ())
         self.style_names = tuple(
@@ -204,20 +224,39 @@ class AMPExpertDataset:
         all_states = []
         all_transition_states = []
         all_transition_next_states = []
+        self.filtered_frame_count = 0
+        self.total_frame_count = 0
+        self.filtered_transition_count = 0
+        self.total_transition_count = 0
         for style_name in self.style_names:
             style_id = STYLE_TO_ID[style_name]
             states_for_style = []
             next_for_style = []
             for filename in manifest["styles"][style_name]:
                 data = np.load(self.manifest_path.parent / filename)
-                state = torch.as_tensor(_motion_state(data), device=self.device)
-                if state.shape[0] < 2:
+                state_np = _motion_state(data)
+                valid_mask = _expert_frame_mask(state_np)
+                self.total_frame_count += int(state_np.shape[0])
+                self.filtered_frame_count += int((~valid_mask).sum())
+                if int(valid_mask.sum()) < 3:
                     raise ValueError(f"AMP motion requires at least two frames: {filename}")
-                states_for_style.append(state[:-1])
-                next_for_style.append(state[1:])
-                all_states.extend((state[:-1], state[1:]))
-                all_transition_states.append(state[:-1])
-                all_transition_next_states.append(state[1:])
+                state = torch.as_tensor(state_np, device=self.device)
+                transition_mask = torch.as_tensor(
+                    valid_mask[:-1] & valid_mask[1:], device=self.device, dtype=torch.bool
+                )
+                current = state[:-1][transition_mask]
+                next_state = state[1:][transition_mask]
+                if current.shape[0] == 0:
+                    continue
+                self.total_transition_count += int(state.shape[0] - 1)
+                self.filtered_transition_count += int((~transition_mask).sum().item())
+                states_for_style.append(current)
+                next_for_style.append(next_state)
+                all_states.extend((current, next_state))
+                all_transition_states.append(current)
+                all_transition_next_states.append(next_state)
+            if not states_for_style:
+                raise ValueError(f"AMP style has no valid transitions after filtering: {style_name}")
             self.transitions[style_id] = (torch.cat(states_for_style), torch.cat(next_for_style))
         if not self.transitions:
             raise ValueError("AMP dataset contains no transitions")
@@ -235,11 +274,15 @@ class AMPExpertDataset:
                     continue
                 seen_files.add(filename)
                 data = np.load(self.manifest_path.parent / filename)
-                state = torch.as_tensor(_motion_state(data), device=self.device)
+                state_np = _motion_state(data)
+                valid_mask = _expert_frame_mask(state_np)
+                state = torch.as_tensor(state_np, device=self.device)
                 if state.shape[0] >= 3:
                     all_frames.append(state)
+                    valid = torch.as_tensor(valid_mask, device=self.device, dtype=torch.bool)
                     n = state.shape[0]
                     starts = torch.arange(offset, offset + n - 2, device=self.device)
+                    starts = starts[valid[:-2] & valid[1:-1] & valid[2:]]
                     valid_starts.append(starts)
                     offset += n
         if all_frames:
@@ -249,6 +292,14 @@ class AMPExpertDataset:
             self._interp_all = torch.cat([self._all_states, self._all_next_states[-1:]])
             self._interp_valid_starts = torch.arange(0, self._interp_all.shape[0] - 2, device=self.device)
         self.state_dim = int(stacked.shape[1])
+        if os.environ.get("GOGO_AMP_FILTER_ABNORMAL_FRAMES", "0") in {"1", "true", "True", "yes", "Yes"}:
+            print(
+                "[INFO] AMP expert frame filter: "
+                f"removed {self.filtered_frame_count}/{self.total_frame_count} frames and "
+                f"{self.filtered_transition_count}/{self.total_transition_count} transitions; "
+                f"valid interpolation starts={self._interp_valid_starts.numel()}",
+                flush=True,
+            )
         # Match IsaacGym's Normalizer initialization.  Expert data is still
         # sampled randomly; its moments are incorporated during each update.
         self.normalizer = AMPStateNormalizer(
@@ -262,24 +313,16 @@ class AMPExpertDataset:
 
     def _sample_interpolated_batch(self, seq_indices: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Sample transitions at random continuous time points with linear interpolation."""
-        count = seq_indices.numel()
-        states = torch.empty((count, self.state_dim), device=self.device)
-        next_states = torch.empty_like(states)
-        for si in seq_indices.tolist():
-            pass  # placeholder, handled vectorized below
-        # Vectorized: pick random sequence, frame, and blend factor
-        # seq_indices tells us which sequence pool to use
-        # For simplicity, all styles use the same sequences (mocap data)
-        # Pick random frame index and alpha for each sample
-        max_frames = max(seq.shape[0] for seq in self._interp_sequences) - 2
-        frame_idx = torch.randint(0, max_frames + 1, (count,), device=self.device)
+        count = int(seq_indices.numel())
+        if count <= 0:
+            raise ValueError("batch_size must be positive")
+        idx = self._interp_valid_starts[
+            torch.randint(0, self._interp_valid_starts.shape[0], (count,), device=self.device)
+        ]
         alpha = torch.rand(count, 1, device=self.device)
-        # Gather frames (vectorized across the concatenated sequence)
-        # We use a single concatenated sequence for efficiency
-        seq = self._interp_sequences[0]  # all styles use same data
-        s0 = seq[frame_idx]
-        s1 = seq[frame_idx + 1]
-        s2 = seq[frame_idx + 2]
+        s0 = self._interp_all[idx]
+        s1 = self._interp_all[idx + 1]
+        s2 = self._interp_all[idx + 2]
         current = s0 * (1 - alpha) + s1 * alpha
         next_state = s1 * (1 - alpha) + s2 * alpha
         return current, next_state
@@ -336,7 +379,7 @@ class AMPDiscriminator(nn.Module):
         layers: list[nn.Module] = []
         current = int(state_dim) * 2
         for hidden in hidden_dims:
-            layers.extend((nn.Linear(current, int(hidden)), nn.ReLU()))
+            layers.extend((nn.Linear(current, int(hidden)), nn.LeakyReLU()))
             current = int(hidden)
         layers.append(nn.Linear(current, 1))
         self.net = nn.Sequential(*layers)

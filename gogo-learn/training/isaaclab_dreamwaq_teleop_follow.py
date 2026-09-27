@@ -25,6 +25,8 @@ if str(RSL_RL_SCRIPT_DIR) not in sys.path:
 from isaaclab.app import AppLauncher
 
 import cli_args  # isort: skip
+from gogo_learn.dreamwaq.command_input import HeldVelocityCommandController  # isort: skip
+from gogo_learn.dreamwaq.terrain_presets import resolve_terrain_preset  # isort: skip
 from gogo_learn.dreamwaq.windows_keyboard import WindowsForegroundKeyPoller  # isort: skip
 
 
@@ -44,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-yaw", type=float, default=0.80)
     parser.add_argument("--terrain-rows", type=int, default=5)
     parser.add_argument("--terrain-cols", type=int, default=5)
+    parser.add_argument(
+        "--terrain-preset",
+        choices=("mixed", "flat", "stairs", "rough", "boxes", "low", "mid", "high"),
+        default="mixed",
+        help="Named terrain selection for GUI inference.",
+    )
     parser.add_argument("--terrain-difficulty-min", type=float, default=None)
     parser.add_argument("--terrain-difficulty-max", type=float, default=None)
     parser.add_argument("--terrain-types", default=None, help="Comma-separated terrain sub-types to keep.")
@@ -105,6 +113,21 @@ class IncrementalVelocityKeyboard:
         self.reset_requested = False
         self.quit_requested = False
         self.toggle_camera_requested = False
+        self._held_keys: set[str] = set()
+        self._command_controller = HeldVelocityCommandController(
+            initial=(
+                args_cli.initial_command_x,
+                args_cli.initial_command_y,
+                args_cli.initial_command_yaw,
+            ),
+            x_step=args_cli.x_step,
+            y_step=args_cli.y_step,
+            yaw_step=args_cli.yaw_step,
+            min_x=args_cli.min_x,
+            max_x=args_cli.max_x,
+            max_y=args_cli.max_y,
+            max_yaw=args_cli.max_yaw,
+        )
         self._sub_keyboard = None
         self._input = None
         self._keyboard = None
@@ -128,11 +151,11 @@ class IncrementalVelocityKeyboard:
     def _print_controls(self) -> None:
         print(
             "\n[DreamWaQ teleop controls]\n"
-            "  W / Up       increase forward speed\n"
-            "  S / Down     decrease forward speed / reverse\n"
-            "  A / Left     turn left\n"
-            "  D / Right    turn right\n"
-            "  Q / E        strafe left / right\n"
+            "  Hold W / Up  ramp forward speed; hold S / Down for reverse\n"
+            "  Hold S / Down reverse speed; release to return forward speed to zero\n"
+            "  Hold A / Left turn left; hold D / Right for turn right\n"
+            "  Release a direction to return that axis to zero\n"
+            "  Hold Q / E   strafe left / right\n"
             "  Space        stop\n"
             "  R            reset robot\n"
             "  C            toggle follow camera\n"
@@ -140,15 +163,13 @@ class IncrementalVelocityKeyboard:
             flush=True,
         )
 
-    def _clamp(self) -> None:
-        self.command[0].clamp_(args_cli.min_x, args_cli.max_x)
-        self.command[1].clamp_(-args_cli.max_y, args_cli.max_y)
-        self.command[2].clamp_(-args_cli.max_yaw, args_cli.max_yaw)
-
     def _on_keyboard_event(self, event) -> bool:
-        if event.type != carb.input.KeyboardEventType.KEY_PRESS:
-            return True
-        self._apply_key(event.input.name)
+        key = str(event.input.name).upper()
+        if event.type == carb.input.KeyboardEventType.KEY_PRESS:
+            self._held_keys.add(key)
+            self._apply_key(key)
+        elif event.type == getattr(carb.input.KeyboardEventType, "KEY_RELEASE", None):
+            self._held_keys.discard(key)
         return True
 
     def poll(self) -> None:
@@ -157,28 +178,27 @@ class IncrementalVelocityKeyboard:
         for key in self._windows_poller.poll():
             self._apply_key(key)
 
+    def held_keys(self) -> set[str]:
+        if self._windows_poller is not None:
+            return self._windows_poller.held_keys()
+        return set(self._held_keys)
+
+    def update_from_held(self) -> None:
+        values = self._command_controller.update(self.held_keys())
+        self.command.copy_(torch.tensor(values, dtype=self.command.dtype, device=self.command.device))
+
     def _apply_key(self, key: str) -> None:
-        if key in {"W", "UP"}:
-            self.command[0] += args_cli.x_step
-        elif key in {"S", "DOWN"}:
-            self.command[0] -= args_cli.x_step
-        elif key == "Q":
-            self.command[1] += args_cli.y_step
-        elif key == "E":
-            self.command[1] -= args_cli.y_step
-        elif key in {"A", "LEFT"}:
-            self.command[2] += args_cli.yaw_step
-        elif key in {"D", "RIGHT"}:
-            self.command[2] -= args_cli.yaw_step
-        elif key == "SPACE":
+        if key == "SPACE":
+            self._command_controller.reset()
             self.command.zero_()
         elif key == "R":
+            self._command_controller.reset()
+            self.command.zero_()
             self.reset_requested = True
         elif key == "C":
             self.toggle_camera_requested = True
         elif key == "ESCAPE":
             self.quit_requested = True
-        self._clamp()
 
 
 class FollowCamera:
@@ -319,22 +339,39 @@ def configure_env_cfg(env_cfg) -> None:
         base_velocity.ranges.ang_vel_z = (0.0, 0.0)
 
     terrain_generator = getattr(env_cfg.scene.terrain, "terrain_generator", None)
-    if terrain_generator is not None:
+    terrain_preset = resolve_terrain_preset(args_cli.terrain_preset)
+    if terrain_preset.flat:
+        env_cfg.scene.terrain.terrain_type = "plane"
+        env_cfg.scene.terrain.terrain_generator = None
+        terrain_generator = None
+    elif terrain_generator is None:
+        raise ValueError(f"Terrain preset {args_cli.terrain_preset!r} requires a terrain generator")
+    else:
+        env_cfg.scene.terrain.terrain_type = "generator"
         terrain_generator.num_rows = args_cli.terrain_rows
         terrain_generator.num_cols = args_cli.terrain_cols
         terrain_generator.curriculum = False
         if args_cli.terrain_difficulty_min is not None or args_cli.terrain_difficulty_max is not None:
             if args_cli.terrain_difficulty_min is None or args_cli.terrain_difficulty_max is None:
                 raise ValueError("--terrain-difficulty-min and --terrain-difficulty-max must be set together")
-            terrain_generator.difficulty_range = (args_cli.terrain_difficulty_min, args_cli.terrain_difficulty_max)
-        if args_cli.terrain_types:
-            requested = [name.strip() for name in args_cli.terrain_types.split(",") if name.strip()]
+            difficulty_range = (args_cli.terrain_difficulty_min, args_cli.terrain_difficulty_max)
+        else:
+            difficulty_range = terrain_preset.difficulty_range
+        if difficulty_range is not None:
+            terrain_generator.difficulty_range = difficulty_range
+        requested_names = args_cli.terrain_types or (
+            ",".join(terrain_preset.terrain_types) if terrain_preset.terrain_types else None
+        )
+        if requested_names:
+            requested = [name.strip() for name in requested_names.split(",") if name.strip()]
             missing = [name for name in requested if name not in terrain_generator.sub_terrains]
             if missing:
                 raise ValueError(f"Unknown terrain types: {missing}")
             terrain_generator.sub_terrains = {name: terrain_generator.sub_terrains[name] for name in requested}
     if hasattr(env_cfg.scene.terrain, "max_init_terrain_level"):
         env_cfg.scene.terrain.max_init_terrain_level = None
+    if hasattr(env_cfg, "curriculum") and hasattr(env_cfg.curriculum, "terrain_levels"):
+        env_cfg.curriculum.terrain_levels = None
 
     if args_cli.randomized_dynamics:
         return
@@ -395,15 +432,37 @@ def main() -> None:
     env = gym.make(task, cfg=env_cfg)
     print("[INFO] DreamWaQ environment created; wrapping for RSL-RL", flush=True)
     env = GuiRslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
-    print("[INFO] DreamWaQ environment wrapped; creating policy runner", flush=True)
-    runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
-    print("[INFO] DreamWaQ policy runner created", flush=True)
-    print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
-    # 推理不需要训练 optimizer、专家 manifest 或 AMP 判别器状态。
-    runner.load(str(checkpoint), load_optimizer=False)
-    print("[INFO] DreamWaQ checkpoint loaded", flush=True)
-    policy = runner.get_inference_policy(device=env.unwrapped.device)
-    policy_nn = runner.alg.policy
+    print("[INFO] DreamWaQ environment wrapped; creating policy", flush=True)
+    if agent_cfg.class_name in {"DreamWaQOnPolicyRunner", "DreamWaQAMPOnPolicyRunner"}:
+        from gogo_learn.dreamwaq.model import DreamWaQActorCritic
+
+        policy_cfg = agent_cfg.policy.to_dict()
+        policy_cfg.pop("class_name", None)
+        policy_nn = DreamWaQActorCritic(
+            env.get_observations(),
+            agent_cfg.obs_groups,
+            env.num_actions,
+            **policy_cfg,
+        ).to(env.unwrapped.device)
+        print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
+        loaded = torch.load(str(checkpoint), map_location=env.unwrapped.device, weights_only=False)
+        state_dict = loaded.get("model_state_dict")
+        if not isinstance(state_dict, dict):
+            raise ValueError("DreamWaQ checkpoint has no model_state_dict")
+        policy_nn.load_state_dict(state_dict, strict=True)
+        policy_nn.eval()
+        policy = policy_nn.act_inference
+        print("[INFO] DreamWaQ combined policy checkpoint loaded", flush=True)
+    else:
+        print("[INFO] DreamWaQ environment wrapped; creating policy runner", flush=True)
+        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        print("[INFO] DreamWaQ policy runner created", flush=True)
+        print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
+        # 推理不需要训练 optimizer、专家 manifest 或 AMP 判别器状态。
+        runner.load(str(checkpoint), load_optimizer=False)
+        print("[INFO] DreamWaQ checkpoint loaded", flush=True)
+        policy = runner.get_inference_policy(device=env.unwrapped.device)
+        policy_nn = runner.alg.policy
 
     base_env = env.unwrapped
     base_env.cfg.sim.render_interval = 1_000_000_000
@@ -425,6 +484,7 @@ def main() -> None:
     while not keyboard.quit_requested:
         step_start = time.time()
         keyboard.poll()
+        keyboard.update_from_held()
         if timestep == 0:
             print("[INFO] DreamWaQ GUI first loop entered", flush=True)
         if keyboard.reset_requested:

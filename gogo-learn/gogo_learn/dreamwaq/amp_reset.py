@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import torch
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,27 @@ def adapt_flat_orientation(root_quat_xyzw: np.ndarray) -> np.ndarray:
     return quat / norm
 
 
+def sample_expert_reset_env_ids(
+    env_ids: torch.Tensor,
+    probability: float,
+    *,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
+    """Select reset environments that should start from an expert frame."""
+
+    probability = float(probability)
+    if not np.isfinite(probability) or not 0.0 <= probability <= 1.0:
+        raise ValueError(f"expert reset probability must be in [0, 1], got {probability!r}")
+    if env_ids.ndim != 1:
+        raise ValueError(f"env_ids must be one-dimensional, got shape {tuple(env_ids.shape)}")
+    if probability <= 0.0:
+        return env_ids[:0]
+    if probability >= 1.0:
+        return env_ids
+    mask = torch.rand(env_ids.shape, device=env_ids.device, generator=generator) < probability
+    return env_ids[mask]
+
+
 def check_flat_foot_support(
     root_pos: np.ndarray,
     foot_pos_body: np.ndarray,
@@ -113,5 +135,6 @@ __all__ = [
     "check_flat_foot_support",
     "recenter_flat_root_position",
     "recompute_flat_root_height",
+    "sample_expert_reset_env_ids",
     "validate_expert_reset_frame",
 ]

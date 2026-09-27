@@ -103,6 +103,9 @@ class GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg(
         super().__post_init__()
         # 这里只改变初始采样上界；TerrainImporter 的最高等级仍由 10 行地形决定。
         self.scene.terrain.max_init_terrain_level = 3
+        # 长训分支不使用髋关节偏移惩罚，避免其与速度/地形课程目标耦合。
+        self.rewards.hip_joint_deviation = None
+        self.rewards.standing_hip_joint_deviation = None
 
 
 @configclass

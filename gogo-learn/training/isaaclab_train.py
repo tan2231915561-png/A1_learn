@@ -57,12 +57,40 @@ def _parse_fixed_command(value: str) -> tuple[float, float, float]:
 def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
     """Apply opt-in AMP coefficient/command overrides to one training run."""
 
+    reward_mode = os.environ.get("GOGO_AMP_REWARD_MODE")
+    if reward_mode is not None and reward_mode != "":
+        if not hasattr(agent_cfg.algorithm, "amp_reward_mode"):
+            raise ValueError("GOGO_AMP_REWARD_MODE is only valid for an AMP algorithm")
+        reward_mode = reward_mode.strip().lower()
+        if reward_mode not in {"lerp", "additive"}:
+            raise ValueError("GOGO_AMP_REWARD_MODE must be 'lerp' or 'additive'")
+        agent_cfg.algorithm.amp_reward_mode = reward_mode
+        if reward_mode == "additive":
+            print("[INFO] AMP reward mode: additive (final_reward = task_reward + amp_reward)", flush=True)
+        else:
+            print("[INFO] AMP reward mode: lerp", flush=True)
+
     coefficient = os.environ.get("GOGO_AMP_REWARD_COEF")
     if coefficient is not None and coefficient != "":
         if not hasattr(agent_cfg.algorithm, "amp_reward_coef"):
             raise ValueError("GOGO_AMP_REWARD_COEF is only valid for an AMP algorithm")
         agent_cfg.algorithm.amp_reward_coef = _parse_finite_float(
             "GOGO_AMP_REWARD_COEF", coefficient, minimum=0.0
+        )
+    task_reward_lerp = os.environ.get("GOGO_AMP_TASK_REWARD_LERP")
+    if task_reward_lerp is not None and task_reward_lerp != "":
+        if not hasattr(agent_cfg.algorithm, "amp_task_reward_lerp"):
+            raise ValueError("GOGO_AMP_TASK_REWARD_LERP is only valid for an AMP algorithm")
+        parsed_lerp = _parse_finite_float(
+            "GOGO_AMP_TASK_REWARD_LERP", task_reward_lerp, minimum=0.0
+        )
+        if parsed_lerp > 1.0:
+            raise ValueError("GOGO_AMP_TASK_REWARD_LERP must be <= 1.0")
+        agent_cfg.algorithm.amp_task_reward_lerp = parsed_lerp
+        print(
+            "[INFO] AMP reward mix override: "
+            f"task={parsed_lerp:.6g}, amp={1.0 - parsed_lerp:.6g}",
+            flush=True,
         )
     manifest = os.environ.get("GOGO_AMP_MANIFEST")
     if manifest:
@@ -100,6 +128,21 @@ def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
             f"{agent_cfg.algorithm.amp_instance_noise_std:.6g}",
             flush=True,
         )
+    for env_name, config_name in (
+        ("GOGO_AMP_BATCH_SIZE", "amp_batch_size"),
+        ("GOGO_AMP_REPLAY_BUFFER_SIZE", "amp_replay_buffer_size"),
+    ):
+        value = os.environ.get(env_name)
+        if value is None or value == "":
+            continue
+        try:
+            parsed = int(value)
+        except ValueError as exc:
+            raise ValueError(f"{env_name} must be a positive integer, got {value!r}") from exc
+        if parsed <= 0 or not hasattr(agent_cfg.algorithm, config_name):
+            raise ValueError(f"{env_name} must be a positive integer for an AMP algorithm")
+        setattr(agent_cfg.algorithm, config_name, parsed)
+        print(f"[INFO] AMP {config_name} override: {parsed}", flush=True)
 
 
 def _gogo_apply_terrain_and_command_overrides(env_cfg) -> None:
@@ -158,6 +201,46 @@ def _gogo_reset_amp_normalizer_if_requested(runner) -> None:
         raise ValueError("GOGO_AMP_NORMALIZER_RESET requires a DreamWaQ AMP runner")
     reset()
     print("[INFO] AMP normalizer reset to reference mean=0/std=1 initialization", flush=True)
+
+
+def _gogo_reset_amp_optimizer_if_requested(runner) -> None:
+    if not _env_flag("GOGO_AMP_OPTIMIZER_RESET", "0"):
+        return
+    reset = getattr(getattr(runner, "alg", None), "reset_amp_optimizer_state", None)
+    if reset is None:
+        raise ValueError("GOGO_AMP_OPTIMIZER_RESET requires a DreamWaQ AMP runner")
+    reset()
+    print("[INFO] AMP optimizer state reset; PPO/CENet optimizer state preserved", flush=True)
+
+
+def _gogo_reset_amp_replay_if_requested(runner) -> None:
+    if not _env_flag("GOGO_AMP_REPLAY_RESET", "0"):
+        return
+    reset = getattr(getattr(runner, "alg", None), "reset_amp_replay", None)
+    if reset is None:
+        raise ValueError("GOGO_AMP_REPLAY_RESET requires a DreamWaQ AMP runner")
+    reset()
+    print("[INFO] AMP replay buffer reset; starting with zero policy transitions", flush=True)
+
+
+def _gogo_override_loaded_learning_rate(runner) -> None:
+    """Reapply GOGO_LR after checkpoint optimizer state has been restored."""
+
+    value = os.environ.get("GOGO_LR")
+    if value is None or value == "":
+        return
+    learning_rate = _parse_finite_float("GOGO_LR", value, minimum=0.0)
+    algorithm = getattr(runner, "alg", None)
+    optimizer = getattr(algorithm, "optimizer", None)
+    if optimizer is None:
+        raise ValueError("GOGO_LR requires a runner with an optimizer")
+    algorithm.learning_rate = learning_rate
+    for parameter_group in optimizer.param_groups:
+        parameter_group["lr"] = learning_rate
+    print(
+        f"[INFO] Loaded optimizer state preserved; learning rate overridden to {learning_rate:.6g}",
+        flush=True,
+    )
 
 
 def _is_gogo_a1_motor_task(task: str | None) -> bool:
@@ -673,6 +756,9 @@ if __name__ == "__main__":
         "    desired_kl_override = os.environ.get(\"GOGO_DESIRED_KL\")\n"
         "    if desired_kl_override:\n"
         "        agent_cfg.algorithm.desired_kl = float(desired_kl_override)\n"
+        "    schedule_override = os.environ.get(\"GOGO_SCHEDULE\")\n"
+        "    if schedule_override:\n"
+        "        agent_cfg.algorithm.schedule = schedule_override\n"
         "    cenet_estimation_override = os.environ.get(\"GOGO_CENET_ESTIMATION_COEF\")\n"
         "    if cenet_estimation_override and hasattr(agent_cfg.algorithm, \"cenet_estimation_coef\"):\n"
         "        agent_cfg.algorithm.cenet_estimation_coef = float(cenet_estimation_override)\n"
@@ -703,7 +789,7 @@ if __name__ == "__main__":
     source = source.replace(
         "    if agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\":\n"
         "        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)\n",
-        "    if agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\":\n"
+        "    if agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\" or os.environ.get(\"GOGO_RESUME_PATH\"):\n"
         "        abs_checkpoint = os.environ.get(\"GOGO_RESUME_PATH\")\n"
         "        if not abs_checkpoint and agent_cfg.load_checkpoint and os.path.isabs(str(agent_cfg.load_checkpoint)):\n"
         "            abs_checkpoint = str(agent_cfg.load_checkpoint)\n"
@@ -747,9 +833,19 @@ if __name__ == "__main__":
         1,
     )
     source = source.replace(
+        "    if agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\":\n"
+        "        print(f\"[INFO]: Loading model checkpoint from: {resume_path}\")\n",
+        "    if agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\" or os.environ.get(\"GOGO_RESUME_PATH\"):\n"
+        "        print(f\"[INFO]: Loading model checkpoint from: {resume_path}\")\n",
+        1,
+    )
+    source = source.replace(
         "        runner.load(resume_path)\n",
         "        runner.load(resume_path, load_optimizer=os.environ.get(\"GOGO_LOAD_OPTIMIZER\", \"1\") != \"0\")\n"
+        "        _gogo_override_loaded_learning_rate(runner)\n"
         "        _gogo_reset_amp_normalizer_if_requested(runner)\n"
+        "        _gogo_reset_amp_optimizer_if_requested(runner)\n"
+        "        _gogo_reset_amp_replay_if_requested(runner)\n"
         "        action_std_set = os.environ.get(\"GOGO_ACTION_STD_SET\")\n"
         "        if action_std_set:\n"
         "            std_value = float(action_std_set)\n"
@@ -770,7 +866,7 @@ if __name__ == "__main__":
     )
     source = source.replace(
         "    # dump the configuration into log-directory\n",
-        "    if not (agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\"):\n"
+        "    if not (agent_cfg.resume or agent_cfg.algorithm.class_name == \"Distillation\" or os.environ.get(\"GOGO_RESUME_PATH\")):\n"
         "        _gogo_reset_amp_normalizer_if_requested(runner)\n"
         "    # dump the configuration into log-directory\n",
         1,
@@ -784,6 +880,9 @@ if __name__ == "__main__":
         "_is_manifest_pace_dreamwaq_task": _is_manifest_pace_dreamwaq_task,
         "_gogo_verify_a1_motor_runtime": _gogo_verify_a1_motor_runtime,
         "_gogo_install_a1_motor_latency_model": _gogo_install_a1_motor_latency_model,
+        "_gogo_reset_amp_optimizer_if_requested": _gogo_reset_amp_optimizer_if_requested,
+        "_gogo_reset_amp_replay_if_requested": _gogo_reset_amp_replay_if_requested,
+        "_gogo_override_loaded_learning_rate": _gogo_override_loaded_learning_rate,
         "_gogo_install_dog_servo_dc_action_model": _gogo_install_dog_servo_dc_action_model,
         "_gogo_apply_amp_diagnostic_overrides": _gogo_apply_amp_diagnostic_overrides,
         "_gogo_apply_terrain_and_command_overrides": _gogo_apply_terrain_and_command_overrides,

@@ -215,6 +215,14 @@ class MixedTerrainEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(level3.curriculum.terrain_levels.func, base.curriculum.terrain_levels.func)
         self.assertEqual(level3.scene.terrain.terrain_generator.difficulty_range, (0.0, 1.0))
 
+    def test_init_level3_long_training_disables_hip_deviation_terms(self) -> None:
+        cfg = GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg()
+
+        self.assertIsNone(cfg.rewards.hip_joint_deviation)
+        self.assertIsNone(cfg.rewards.standing_hip_joint_deviation)
+        self.assertEqual(cfg.scene.terrain.max_init_terrain_level, 3)
+        self.assertIs(cfg.curriculum.terrain_levels.func, gogo_mdp.terrain_levels_vel_public_init_guard)
+
     def test_init_level3_play_disables_curriculum_like_base_play(self) -> None:
         cfg = GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PlayEnvCfg()
 

@@ -9,10 +9,13 @@ import subprocess
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from gogo_learn.dreamwaq.terrain_presets import TERRAIN_PRESETS, TERRAIN_PRESET_LABELS
 
-WORKTREE = Path(__file__).resolve().parents[1]
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+WORKTREE = PROJECT_ROOT.parent
 ISAACLAB_PYTHON = Path(r"D:\NVIDIA\env_isaaclab\Scripts\python.exe")
-PLAY_SCRIPT = WORKTREE / "training" / "isaaclab_dreamwaq_teleop_follow.py"
+PLAY_SCRIPT = PROJECT_ROOT / "training" / "isaaclab_dreamwaq_teleop_follow.py"
 REFERENCE_EXPERIMENT = "gogo_a1_pace_dreamwaq_reference_v0"
 PACE_TASKS = {
     "Reference DreamWaQ GUI": "Gogo-A1-PACE-DreamWaQ-Reference-Play-v0",
@@ -21,6 +24,21 @@ PACE_TASKS = {
     "RoughGeo GUI": "Gogo-A1-PACE-DreamWaQ-RoughGeo-Play-v0",
     "FlatStart GUI": "Gogo-A1-PACE-DreamWaQ-FlatStart-Play-v0",
 }
+
+
+def discover_checkpoints() -> list[str]:
+    """Return recent local checkpoints for the model selector."""
+
+    roots = (WORKTREE / "logs" / "rsl_rl", PROJECT_ROOT / "logs" / "rsl_rl")
+    found: dict[str, Path] = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for checkpoint in root.glob("**/model_*.pt"):
+            if checkpoint.is_file():
+                found[str(checkpoint.resolve())] = checkpoint
+    checkpoints = sorted(found.values(), key=lambda path: path.stat().st_mtime, reverse=True)
+    return [str(path) for path in checkpoints[:40]]
 
 
 def latest_reference_checkpoint() -> str:
@@ -37,10 +55,15 @@ class InferenceLauncher(tk.Tk):
     def __init__(self, initial_checkpoint: str = "") -> None:
         super().__init__()
         self.title("DreamWaQ + PACE Inference")
-        self.geometry("720x250")
-        self.minsize(620, 220)
+        self.geometry("980x330")
+        self.minsize(760, 300)
+        self.model_choices = discover_checkpoints()
+        if initial_checkpoint and initial_checkpoint not in self.model_choices:
+            self.model_choices.insert(0, initial_checkpoint)
+        self.model_label = tk.StringVar(value=initial_checkpoint)
         self.checkpoint = tk.StringVar(value=initial_checkpoint)
         self.task_label = tk.StringVar(value="Reference DreamWaQ GUI")
+        self.terrain_label = tk.StringVar(value=TERRAIN_PRESETS["mixed"].label)
         self.num_envs = tk.StringVar(value="1")
         self.steps = tk.StringVar(value="0")
         self.status = tk.StringVar(value="Select a checkpoint")
@@ -51,6 +74,15 @@ class InferenceLauncher(tk.Tk):
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text="DreamWaQ + PACE GUI inference", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(frame, text="Follow camera and keyboard teleoperation; the selected checkpoint is never used for training.").pack(anchor="w", pady=(4, 16))
+
+        model_row = ttk.Frame(frame)
+        model_row.pack(fill="x", pady=4)
+        ttk.Label(model_row, text="Model", width=14).pack(side="left")
+        self.model_selector = ttk.Combobox(
+            model_row, textvariable=self.model_label, values=self.model_choices, state="readonly", width=112
+        )
+        self.model_selector.pack(side="left", fill="x", expand=True, padx=8)
+        self.model_selector.bind("<<ComboboxSelected>>", self._select_model)
 
         row = ttk.Frame(frame)
         row.pack(fill="x", pady=4)
@@ -64,6 +96,14 @@ class InferenceLauncher(tk.Tk):
         ttk.Combobox(options, textvariable=self.task_label, values=list(PACE_TASKS), state="readonly", width=17).pack(
             side="left", padx=(8, 20)
         )
+        ttk.Label(options, text="Terrain").pack(side="left")
+        ttk.Combobox(
+            options,
+            textvariable=self.terrain_label,
+            values=list(TERRAIN_PRESET_LABELS),
+            state="readonly",
+            width=18,
+        ).pack(side="left", padx=(8, 20))
         ttk.Label(options, text="Environments").pack(side="left")
         ttk.Entry(options, textvariable=self.num_envs, width=8).pack(side="left", padx=(8, 20))
         ttk.Label(options, text="Steps (0=continuous)").pack(side="left")
@@ -82,6 +122,10 @@ class InferenceLauncher(tk.Tk):
         if path:
             self.checkpoint.set(path)
             self.status.set("Checkpoint selected")
+
+    def _select_model(self, _event=None) -> None:
+        self.checkpoint.set(self.model_label.get())
+        self.status.set("Model selected")
 
     def _launch(self) -> None:
         checkpoint = Path(self.checkpoint.get()).expanduser()
@@ -112,7 +156,7 @@ class InferenceLauncher(tk.Tk):
                     [
                         r"D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\runtime\rsl_rl_3_0_1",
                         r"D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813\snapshot\pace-sim2real\source\pace_sim2real",
-                        str(WORKTREE),
+                        str(PROJECT_ROOT),
                     ]
                 ),
             }
@@ -122,15 +166,17 @@ class InferenceLauncher(tk.Tk):
             str(PLAY_SCRIPT),
             "--task",
             PACE_TASKS[self.task_label.get()],
+            "--terrain-preset",
+            TERRAIN_PRESET_LABELS[self.terrain_label.get()],
             "--num_envs",
             str(envs),
             "--checkpoint",
             str(checkpoint.resolve()),
+            "--steps",
+            str(steps),
         ]
-        if steps:
-            env["GOGO_PLAY_STEPS"] = str(steps)
         try:
-            subprocess.Popen(command, cwd=str(WORKTREE.parent), env=env)
+            subprocess.Popen(command, cwd=str(WORKTREE), env=env)
         except OSError as exc:
             messagebox.showerror("Could not launch Isaac Sim", str(exc))
             return

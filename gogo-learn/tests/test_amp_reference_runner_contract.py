@@ -25,13 +25,21 @@ class AmpReferenceRunnerContractTest(unittest.TestCase):
         self.assertIn("amp_terminal_mask", source)
         self.assertNotIn("valid_gate", source)
 
-    def test_discriminator_parameters_share_rl_optimizer_and_cenet_is_separate(self) -> None:
+    def test_discriminator_shares_optimizer_but_not_ppo_clip_parameters(self) -> None:
         source = (REPO_ROOT / "gogo_learn/dreamwaq/amp_rsl_rl.py").read_text(encoding="utf-8")
         base_source = (REPO_ROOT / "gogo_learn/dreamwaq/rsl_rl.py").read_text(encoding="utf-8")
 
-        self.assertIn("self._rl_parameters.extend(self.amp_discriminator.parameters())", source)
+        self.assertNotIn("self._rl_parameters.extend(self.amp_discriminator.parameters())", source)
+        self.assertIn('"params": trunk_parameters', source)
+        self.assertIn('"weight_decay": 1.0e-4', source)
         self.assertIn("self.cenet_optimizer", base_source)
         self.assertNotIn("self.amp_optimizer =", source)
+
+    def test_external_resume_path_enables_actual_checkpoint_load(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_train.py").read_text(encoding="utf-8")
+
+        load_guard = 'or os.environ.get(\\"GOGO_RESUME_PATH\\"):'
+        self.assertGreaterEqual(source.count(load_guard), 2)
 
 
 if __name__ == "__main__":

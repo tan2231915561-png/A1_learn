@@ -69,6 +69,17 @@ def amp_weight_schedule(update_count: int, *, maximum: float) -> float:
     return float(maximum)
 
 
+def combine_task_and_amp_reward(task_reward: torch.Tensor, amp_reward: torch.Tensor) -> torch.Tensor:
+    """Combine task and AMP rewards using the reference additive contract."""
+
+    if task_reward.shape != amp_reward.shape:
+        raise ValueError(
+            "task_reward and amp_reward must have identical shapes, "
+            f"got {tuple(task_reward.shape)} and {tuple(amp_reward.shape)}"
+        )
+    return task_reward + amp_reward
+
+
 def gaussian_kl_divergence(
     current_mean: torch.Tensor,
     current_std: torch.Tensor,
@@ -114,8 +125,9 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         amp_batch_size: int = 256,
         amp_gradient_penalty_coef: float = 10.0,
         amp_instance_noise_std: float = 0.0,
-        amp_time_step: float = 1.0,
+        amp_time_step: float = 0.02,
         amp_task_reward_lerp: float = 0.3,
+        amp_reward_mode: str = "lerp",
         **kwargs: Any,
     ) -> None:
         # 兼容旧配置中已经删除的门控/anchor 参数，但不再让它们改变训练。
@@ -139,6 +151,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             raise ValueError(f"unknown GOGO_AMP_FEATURE_ABLATION: {self.amp_feature_ablation!r}")
         self.amp_time_step = float(amp_time_step)
         self.amp_task_reward_lerp = float(amp_task_reward_lerp)
+        self.amp_reward_mode = str(amp_reward_mode).strip().lower()
+        if self.amp_reward_mode not in {"lerp", "additive"}:
+            raise ValueError(
+                f"amp_reward_mode must be 'lerp' or 'additive', got {amp_reward_mode!r}"
+            )
         if (
             self.amp_reward_coef < 0.0
             or not 0.0 <= self.amp_min_reward_coef <= self.amp_reward_coef
@@ -162,20 +179,20 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             hidden_dims=tuple(amp_discriminator_hidden_dims),
         ).to(self.device)
 
-        # Reference uses one Adam for actor/critic/std/discriminator. The optional
-        # discriminator LR is accepted only for old configs and must equal PPO LR.
+        # Use one Adam for actor/critic/std/discriminator, but keep discriminator
+        # parameters out of the PPO gradient-clipping ownership list. The
+        # discriminator remains an optimizer group, while PPO clipping applies
+        # only to policy/value/std parameters as in the reference implementation.
         if amp_discriminator_lr is not None and abs(float(amp_discriminator_lr) - float(self.learning_rate)) > 1.0e-12:
             raise ValueError("Reference AMP requires discriminator and PPO to share one learning rate")
-        self._rl_parameters.extend(self.amp_discriminator.parameters())
-        discriminator_parameter_count = sum(1 for _ in self.amp_discriminator.parameters())
-        rl_parameters = self._rl_parameters[:-discriminator_parameter_count]
+        rl_parameters = list(self._rl_parameters)
         discriminator_layers = list(self.amp_discriminator.net.children())
         trunk_parameters = [parameter for layer in discriminator_layers[:-1] for parameter in layer.parameters()]
         head_parameters = list(discriminator_layers[-1].parameters())
         self.optimizer = torch.optim.Adam(
             [
                 {"params": rl_parameters, "name": "actor_critic"},
-                {"params": trunk_parameters, "weight_decay": 1.0e-3, "name": "amp_trunk"},
+                {"params": trunk_parameters, "weight_decay": 1.0e-4, "name": "amp_trunk"},
                 {"params": head_parameters, "weight_decay": 1.0e-2, "name": "amp_head"},
             ],
             lr=self.learning_rate,
@@ -238,7 +255,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         return replace_terminal_next_state(next_state, terminal_state, done_mask)
 
     def process_env_step(self, obs, rewards, dones, extras):
-        """Reference lerp: final = (1-lerp)*disc + lerp*task."""
+        """Apply the configured AMP reward contract to one environment step."""
         if self._amp_current_state is None:
             raise RuntimeError("AMP act() must be called before process_env_step()")
         next_state = self._terminal_corrected_next_state(obs, dones, extras)
@@ -252,15 +269,20 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         )
 
         task_reward = rewards.detach().clone().reshape(disc_reward.shape)
-        lerp = self.amp_task_reward_lerp
-        final_reward = (1.0 - lerp) * disc_reward + lerp * task_reward
+        if self.amp_reward_mode == "additive":
+            final_reward = combine_task_and_amp_reward(task_reward, disc_reward)
+            reported_lambda = 1.0
+        else:
+            lerp = self.amp_task_reward_lerp
+            final_reward = (1.0 - lerp) * disc_reward + lerp * task_reward
+            reported_lambda = lerp
         if not bool(torch.isfinite(final_reward).all()):
-            raise FloatingPointError("AMP lerped reward contains NaN/Inf")
+            raise FloatingPointError("combined AMP reward contains NaN/Inf")
         self._amp_last_reward = float(disc_reward.mean().item())
         self._amp_last_reward_std = float(disc_reward.std(unbiased=False).item())
-        self._amp_last_lambda = lerp
-        self._amp_last_lambda_min = lerp
-        self._amp_last_lambda_max = lerp
+        self._amp_last_lambda = reported_lambda
+        self._amp_last_lambda_min = reported_lambda
+        self._amp_last_lambda_max = reported_lambda
 
         # Reference stores ALL transitions, no command or terrain gating.
         self.amp_replay.insert(
@@ -441,6 +463,19 @@ class DreamWaQAMPPPO(DreamWaQPPO):
 
         self.amp_normalizer.reset_reference()
 
+    def reset_amp_optimizer_state(self) -> None:
+        """Reset Adam moments for AMP parameters without touching PPO/CENet."""
+
+        amp_parameter_ids = {id(parameter) for parameter in self.amp_discriminator.parameters()}
+        for parameter in list(self.optimizer.state):
+            if id(parameter) in amp_parameter_ids:
+                self.optimizer.state.pop(parameter, None)
+
+    def reset_amp_replay(self) -> None:
+        """Discard all policy transitions kept for AMP discriminator replay."""
+
+        self.amp_replay.clear()
+
     def amp_state_dict(self) -> dict:
         return {
             "amp_state_contract": "dof_pos+base_lin_vel+base_ang_vel+dof_vel+base_height",
@@ -527,6 +562,7 @@ __all__ = [
     "DreamWaQAMPPPO",
     "DreamWaQAMPOnPolicyRunner",
     "amp_weight_schedule",
+    "combine_task_and_amp_reward",
     "gaussian_kl_divergence",
 ]
 

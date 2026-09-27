@@ -19,6 +19,7 @@ from isaaclab.managers import ObservationTermCfg  # noqa: E402
 from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQAMPEnvCfg,
     GogoA1PaceDreamWaQAMPPlayEnvCfg,
+    GogoA1PaceDreamWaQAMPReferenceParityEnvCfg,
 )
 from isaaclab_ext.a1_locomotion.pace_dreamwaq_reference_env_cfg import (  # noqa: E402
     GogoA1PaceDreamWaQReferenceEnvCfg,
@@ -31,6 +32,7 @@ TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-v0"
 PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"
 FLAT_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Flat-Play-v0"
 FLAT_TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Flat-v0"
+PARITY_TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-Parity-v0"
 REFERENCE_TRAIN_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-v0"
 REFERENCE_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-Play-v0"
 
@@ -56,6 +58,15 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertTrue(spec.kwargs["rsl_rl_cfg_entry_point"].endswith(
             ":GogoA1PaceDreamWaQAMPContinuationRunnerCfg"
         ))
+
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceDreamWaQAMPReferenceParityRunnerCfg,
+        )
+
+        runner = GogoA1PaceDreamWaQAMPReferenceParityRunnerCfg()
+        self.assertEqual(runner.algorithm.amp_reward_coef, 2.0)
+        self.assertEqual(runner.algorithm.amp_task_reward_lerp, 0.1)
+        self.assertEqual(runner.algorithm.amp_reward_mode, "lerp")
         self.assertEqual(runner.class_name, "DreamWaQAMPOnPolicyRunner")
         self.assertEqual(runner.algorithm.class_name, "DreamWaQAMPPPO")
 
@@ -122,7 +133,17 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(runner_cfg.policy.cenet_decoder_hidden_dims, [64, 128])
         self.assertEqual(runner_cfg.policy.critic_velocity_slice, (45, 48))
         self.assertEqual(runner_cfg.algorithm.class_name, "DreamWaQAMPPPO")
-        self.assertEqual(runner_cfg.algorithm.amp_reward_coef, 0.25)
+        self.assertEqual(runner_cfg.algorithm.amp_reward_coef, 2.0)
+        self.assertEqual(runner_cfg.algorithm.amp_task_reward_lerp, 0.1)
+
+    def test_amp_reward_time_step_matches_policy_control_period(self) -> None:
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationRunnerCfg,
+        )
+
+        runner_cfg = GogoA1PaceDreamWaQAMPContinuationRunnerCfg()
+
+        self.assertEqual(runner_cfg.algorithm.amp_time_step, 0.02)
 
     def test_amp_branch_keeps_reference_mixed_terrain_distribution(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPEnvCfg()
@@ -181,7 +202,9 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(cfg.algorithm.amp_replay_buffer_size, 1_000_000)
         self.assertFalse(cfg.algorithm.adaboot)
         self.assertTrue(Path(cfg.algorithm.amp_manifest_path).is_file())
-        self.assertTrue(cfg.algorithm.amp_manifest_path.endswith("a1_pace_mpc_v3_actual_merged_20260909\\manifest.json"))
+        self.assertTrue(cfg.algorithm.amp_manifest_path.endswith(
+            "a1_pace_mpc_v3_actual_merged_state_transitions_20260912\\manifest.json"
+        ))
         self.assertEqual(cfg.policy.history_length, 5)
         self.assertTrue(cfg.policy.history_includes_current)
         self.assertEqual(cfg.policy.velocity_target_group, "velocity_target")
@@ -190,6 +213,21 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertFalse(cfg.policy.critic_obs_normalization)
         self.assertFalse(cfg.policy.velocity_target_normalization)
         self.assertEqual(cfg.policy.cenet_decoder_hidden_dims, [128, 128])
+
+    def test_reference_parity_flat_task_uses_reference_commands_with_expert_reset_mix(self) -> None:
+        cfg = GogoA1PaceDreamWaQAMPReferenceParityEnvCfg()
+        spec = gym.spec(PARITY_TRAIN_TASK)
+
+        self.assertEqual(cfg.scene.terrain.terrain_type, "plane")
+        self.assertTrue(cfg.amp_expert_state_initialization)
+        self.assertEqual(cfg.amp_expert_state_initialization_prob, 0.85)
+        self.assertEqual(cfg.commands.base_velocity.ranges.lin_vel_x, (-1.0, 1.0))
+        self.assertEqual(cfg.commands.base_velocity.ranges.lin_vel_y, (-1.0, 1.0))
+        self.assertEqual(cfg.commands.base_velocity.ranges.ang_vel_z, (-1.0, 1.0))
+        self.assertEqual(cfg.commands.base_velocity.resampling_time_range, (10.0, 10.0))
+        self.assertTrue(spec.kwargs["rsl_rl_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPReferenceParityRunnerCfg"
+        ))
 
     def test_amp_observation_groups_have_the_speed_agnostic_contract(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPEnvCfg()

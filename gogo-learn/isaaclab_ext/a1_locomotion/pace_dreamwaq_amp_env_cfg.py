@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 from pathlib import Path
@@ -15,7 +17,11 @@ from isaaclab.utils import configclass
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as mdp
 
 from . import mdp as gogo_mdp
-from gogo_learn.dreamwaq.amp_reward_config import AMP_FLAT_REWARDS, AMP_MIXED_REWARDS, apply_reward_weights
+from gogo_learn.dreamwaq.amp_reward_config import (
+    AMP_MIXED_REWARDS,
+    apply_reward_profile,
+    apply_reward_weights,
+)
 from .env_cfg import GogoA1DreamWaQObservationsCfg
 from .pace_dreamwaq_mixed_terrain_env_cfg import (
     GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg,
@@ -138,17 +144,13 @@ class GogoA1PaceDreamWaQAMPPlayEnvCfg(GogoA1PaceDreamWaQReferencePlayEnvCfg):
 
 @configclass
 class A1DreamWaQAMPContinuationObservationsCfg(GogoA1DreamWaQObservationsCfg):
-    """保持既有 MixedTerrain DreamWaQ 的 225/235 观测，只增加 31D AMP 组。"""
+    """保持既有 MixedTerrain DreamWaQ 的观测，只增加 31D AMP 组。"""
 
     @configclass
     class AMPStateCfg(ObsGroup):
         joint_pos = ObsTerm(
             func=mdp.joint_pos,
             params={"asset_cfg": SceneEntityCfg("robot", joint_names=AMP_JOINT_ORDER, preserve_order=True)},
-        )
-        foot_pos_body = ObsTerm(
-            func=gogo_mdp.amp_foot_pos_body,
-            params={"asset_cfg": SceneEntityCfg("robot", body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True)},
         )
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
@@ -178,6 +180,8 @@ class GogoA1PaceDreamWaQAMPContinuationEnvCfg(
         super().__post_init__()
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
         self.scene.terrain.max_init_terrain_level = 1
+        self.amp_expert_state_initialization = False
+        self.amp_expert_state_initialization_prob = 0.85
         _apply_amp_robustness_randomization(self)
         # 更丰富的命令采样：缩短重采样时间，增加速度变化频率
         self.commands.base_velocity.resampling_time_range = (4.0, 8.0)
@@ -194,9 +198,10 @@ class GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg(GogoA1PaceDreamWaQAMPContinuat
         self.scene.terrain.terrain_type = "plane"
         self.scene.terrain.terrain_generator = None
         self.amp_expert_state_initialization = True
+        self.amp_expert_state_initialization_prob = 0.85
         self.amp_expert_manifest_path = str(
             Path(__file__).resolve().parents[2]
-            / "data/amp/a1_mocap_reference_43d/manifest.json"
+            / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
         )
         # Stage 1b：重新开启域随机化，测试步态鲁棒性
         # strict-reference flat mode disables reset-mode external forces
@@ -210,7 +215,33 @@ class GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg(GogoA1PaceDreamWaQAMPContinuat
         cmd.ranges.lin_vel_y = (-0.3, 0.3)   # 参考范围：横移只给 ±0.3
         cmd.ranges.ang_vel_z = (-1.5, 1.5)   # 参考范围：yaw ±1.57
         # 集中奖励配置：必须在 __post_init__ 最后调用
-        apply_reward_weights(self, AMP_FLAT_REWARDS)
+        profile_name = os.environ.get("GOGO_REWARD_PROFILE", "flat_style")
+        apply_reward_profile(self, profile_name)
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPReferenceParityEnvCfg(GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg):
+    """Flat continuation-compatible environment for the reference-parity test.
+
+    It preserves the actor/critic/CENet observation contract of continuation
+    checkpoints, while using the reference command envelope and the reference
+    85/15 expert-state/generic reset mixture.
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.amp_expert_state_initialization = True
+        self.amp_expert_state_initialization_prob = 0.85
+        self.amp_expert_manifest_path = str(
+            Path(__file__).resolve().parents[2]
+            / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+        )
+        command = self.commands.base_velocity
+        command.heading_command = False
+        command.resampling_time_range = (10.0, 10.0)
+        command.ranges.lin_vel_x = (-1.0, 1.0)
+        command.ranges.lin_vel_y = (-1.0, 1.0)
+        command.ranges.ang_vel_z = (-1.0, 1.0)
 
 
 @configclass
@@ -241,26 +272,3 @@ class GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg(
 # 显式命名的严格 Reference 诊断别名，避免与默认 continuation 任务混淆。
 GogoA1PaceDreamWaQAMPReferenceEnvCfg = GogoA1PaceDreamWaQAMPEnvCfg
 GogoA1PaceDreamWaQAMPReferencePlayEnvCfg = GogoA1PaceDreamWaQAMPPlayEnvCfg
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

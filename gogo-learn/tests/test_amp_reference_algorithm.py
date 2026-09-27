@@ -10,7 +10,7 @@ from tensordict import TensorDict
 from tests.pace_test_app import simulation_app  # noqa: F401
 
 from gogo_learn.dreamwaq.amp_contract import AMP_STATE_DIM
-from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO
+from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO, combine_task_and_amp_reward
 from gogo_learn.dreamwaq.amp_style import AMPDiscriminator, AMPStateNormalizer
 from gogo_learn.dreamwaq.amp_rsl_rl import terrain_amp_weight
 
@@ -21,6 +21,14 @@ class _ExpertStub:
 
 
 class AmpReferenceAlgorithmTest(unittest.TestCase):
+    def test_additive_reward_contract(self) -> None:
+        task_reward = torch.tensor([1.0, -0.5])
+        amp_reward = torch.tensor([0.25, 0.75])
+
+        result = combine_task_and_amp_reward(task_reward, amp_reward)
+
+        self.assertTrue(torch.equal(result, torch.tensor([1.25, 0.25])))
+
     def test_terrain_amp_weight_decreases_with_level_and_respects_floor(self) -> None:
         levels = torch.tensor([0, 1, 2, 3, 4])
         weights = terrain_amp_weight(levels, max_level=5, base_weight=0.25, min_weight=0.02)
@@ -106,6 +114,30 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         self.assertIsNone(policy_state.grad)
         self.assertIsNone(policy_next.grad)
         self.assertTrue(any(parameter.grad is not None for parameter in algorithm.amp_discriminator.parameters()))
+
+    def test_reset_amp_optimizer_state_preserves_policy_state(self) -> None:
+        algorithm = DreamWaQAMPPPO.__new__(DreamWaQAMPPPO)
+        actor_parameter = torch.nn.Parameter(torch.tensor(1.0))
+        algorithm.amp_discriminator = torch.nn.Linear(1, 1)
+        algorithm.optimizer = torch.optim.Adam(
+            [
+                {"params": [actor_parameter], "name": "actor_critic"},
+                {"params": list(algorithm.amp_discriminator.parameters()), "name": "amp_head"},
+            ],
+            lr=1.0e-3,
+        )
+
+        loss = actor_parameter.square() + algorithm.amp_discriminator(torch.ones(1, 1)).square().sum()
+        loss.backward()
+        algorithm.optimizer.step()
+
+        self.assertIn(actor_parameter, algorithm.optimizer.state)
+        self.assertTrue(all(parameter in algorithm.optimizer.state for parameter in algorithm.amp_discriminator.parameters()))
+
+        algorithm.reset_amp_optimizer_state()
+
+        self.assertIn(actor_parameter, algorithm.optimizer.state)
+        self.assertTrue(all(parameter not in algorithm.optimizer.state for parameter in algorithm.amp_discriminator.parameters()))
 
     def test_joint_update_moves_discriminator_and_cenet_in_separate_domains(self) -> None:
         torch.manual_seed(17)

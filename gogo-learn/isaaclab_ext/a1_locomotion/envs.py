@@ -17,6 +17,7 @@ from gogo_learn.dreamwaq.amp_reset import (
     check_flat_foot_support,
     recenter_flat_root_position,
     recompute_flat_root_height,
+    sample_expert_reset_env_ids,
     validate_expert_reset_frame,
 )
 
@@ -38,7 +39,7 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
     避免判别器把 reset 后的初始姿态当作终止帧。
     """
 
-    AMP_STATE_DIM = 43
+    AMP_STATE_DIM = 31
     AMP_JOINT_ORDER = (
         "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
         "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
@@ -57,21 +58,33 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         self._amp_joint_ids, resolved_names = self.scene["robot"].find_joints(
             list(self.AMP_JOINT_ORDER), preserve_order=True
         )
-        self._amp_foot_body_ids, foot_names = self.scene["robot"].find_bodies(
-            ["FL_foot", "FR_foot", "RL_foot", "RR_foot"], preserve_order=True
-        )
         if tuple(resolved_names) != self.AMP_JOINT_ORDER:
             raise RuntimeError(
                 "AMP joint order does not match the reference contract: "
                 f"expected {self.AMP_JOINT_ORDER}, got {tuple(resolved_names)}"
             )
         self._amp_expert_reset_enabled = bool(getattr(self.cfg, "amp_expert_state_initialization", False))
+        self._amp_expert_reset_probability = float(
+            getattr(self.cfg, "amp_expert_state_initialization_prob", 1.0)
+        )
+        if not 0.0 <= self._amp_expert_reset_probability <= 1.0:
+            raise ValueError(
+                "amp_expert_state_initialization_prob must be in [0, 1], "
+                f"got {self._amp_expert_reset_probability}"
+            )
+        self._amp_expert_reset_count = 0
+        self._amp_generic_reset_count = 0
         self._amp_expert_reset_frames: dict[int, list[dict[str, torch.Tensor]]] | None = None
         if self._amp_expert_reset_enabled:
             manifest = str(getattr(self.cfg, "amp_expert_manifest_path", ""))
             self._amp_expert_reset_frames = self._load_flat_expert_reset_frames(manifest)
             total = sum(len(v) for v in self._amp_expert_reset_frames.values())
-            print(f"[INFO] AMP flat expert state init: {total} valid frames across {len(self._amp_expert_reset_frames)} styles", flush=True)
+            print(
+                "[INFO] AMP flat expert state init: "
+                f"{total} valid frames across {len(self._amp_expert_reset_frames)} styles, "
+                f"probability={self._amp_expert_reset_probability:.3f}",
+                flush=True,
+            )
 
     def _load_flat_expert_reset_frames(self, manifest_path: str) -> dict[int, list[dict[str, torch.Tensor]]]:
         if not manifest_path:
@@ -117,18 +130,23 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
     def _apply_flat_expert_reset(self, env_ids: torch.Tensor) -> None:
         if not self._amp_expert_reset_enabled or self._amp_expert_reset_frames is None or env_ids.numel() == 0:
             return
+        expert_env_ids = sample_expert_reset_env_ids(env_ids, self._amp_expert_reset_probability)
+        self._amp_expert_reset_count += int(expert_env_ids.numel())
+        self._amp_generic_reset_count += int(env_ids.numel() - expert_env_ids.numel())
+        if expert_env_ids.numel() == 0:
+            return
         try:
             command = self.command_manager.get_command("base_velocity")
         except (KeyError, AttributeError):
             return
         from isaaclab_ext.a1_locomotion.mdp import amp_style_ids_from_commands
         all_style_ids = amp_style_ids_from_commands(command.detach())
-        style_ids = all_style_ids[env_ids]
+        style_ids = all_style_ids[expert_env_ids]
         robot = self.scene["robot"]
         for sid in torch.unique(style_ids).tolist():
             sid = int(sid)
             mask = style_ids == sid
-            env_subset = env_ids[mask]
+            env_subset = expert_env_ids[mask]
             frame_pool = self._amp_expert_reset_frames.get(sid)
             if frame_pool is None or env_subset.numel() == 0:
                 continue
@@ -171,19 +189,10 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         return root_z - terrain_z
 
     def get_amp_observations(self) -> torch.Tensor:
-        """返回参考顺序的 `dof_pos + foot_pos + v + w + dof_vel + base_height`。"""
+        """返回参考顺序的 `dof_pos + v + w + dof_vel + base_height`。"""
         robot = self.scene["robot"]
-        foot_pos_w = robot.data.body_pos_w[:, self._amp_foot_body_ids, :]
-        root_pos_w = robot.data.root_pos_w[:, None, :]
-        offsets_w = foot_pos_w - root_pos_w
-        root_quat = robot.data.root_quat_w[:, None, :].expand(-1, offsets_w.shape[1], -1)
-        from isaaclab.utils import math as math_utils
-        offsets_b = math_utils.quat_rotate_inverse(
-            root_quat.reshape(-1, 4), offsets_w.reshape(-1, 3)
-        ).reshape(offsets_w.shape[0], -1)
         return pack_amp_state(
             robot.data.joint_pos[:, self._amp_joint_ids],
-            offsets_b,
             robot.data.root_lin_vel_b,
             robot.data.root_ang_vel_b,
             robot.data.joint_vel[:, self._amp_joint_ids],

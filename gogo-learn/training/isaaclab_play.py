@@ -40,8 +40,57 @@ if __name__ == "__main__":
         1,
     )
     source = source.replace(
+        "    if agent_cfg.class_name == \"OnPolicyRunner\":\n"
+        "        runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)\n"
+        "    elif agent_cfg.class_name == \"DistillationRunner\":\n"
+        "        runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)\n"
+        "    else:\n"
+        "        raise ValueError(f\"Unsupported runner class: {agent_cfg.class_name}\")\n"
+        "    # convert pre-5.0 published checkpoints to the layout expected by rsl-rl >= 5.0 (no-op otherwise)\n"
+        "    resume_path = handle_deprecated_rsl_rl_checkpoint(resume_path, installed_version)\n"
+        "    runner.load(resume_path)\n",
+        "    resume_path = handle_deprecated_rsl_rl_checkpoint(resume_path, installed_version)\n"
+        "    if agent_cfg.class_name in {\"DreamWaQOnPolicyRunner\", \"DreamWaQAMPOnPolicyRunner\"}:\n"
+        "        from gogo_learn.dreamwaq.model import DreamWaQActorCritic\n"
+        "        policy_cfg = agent_cfg.policy.to_dict()\n"
+        "        policy_cfg.pop(\"class_name\", None)\n"
+        "        policy_nn = DreamWaQActorCritic(\n"
+        "            env.get_observations(),\n"
+        "            agent_cfg.obs_groups,\n"
+        "            env.num_actions,\n"
+        "            **policy_cfg,\n"
+        "        ).to(env.unwrapped.device)\n"
+        "        loaded = torch.load(resume_path, map_location=env.unwrapped.device, weights_only=False)\n"
+        "        state_dict = loaded.get(\"model_state_dict\")\n"
+        "        if not isinstance(state_dict, dict):\n"
+        "            raise ValueError(\"DreamWaQ checkpoint has no model_state_dict\")\n"
+        "        policy_nn.load_state_dict(state_dict, strict=True)\n"
+        "        policy_nn.eval()\n"
+        "        policy = policy_nn.act_inference\n"
+        "    else:\n"
+        "        if agent_cfg.class_name == \"OnPolicyRunner\":\n"
+        "            runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)\n"
+        "        elif agent_cfg.class_name == \"DistillationRunner\":\n"
+        "            runner = DistillationRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)\n"
+        "        else:\n"
+        "            raise ValueError(f\"Unsupported runner class: {agent_cfg.class_name}\")\n"
+        "        runner.load(resume_path, load_optimizer=False)\n"
+        "        policy = runner.get_inference_policy(device=env.unwrapped.device)\n",
+        1,
+    )
+    source = source.replace(
         "    if version.parse(installed_version) >= version.parse(\"4.0.0\"):\n",
-        "    if False and version.parse(installed_version) >= version.parse(\"4.0.0\"):\n",
+        "    if int(os.environ.get(\"GOGO_SKIP_EXPORT\", \"0\")):\n"
+        "        pass\n"
+        "    elif version.parse(installed_version) >= version.parse(\"4.0.0\"):\n",
+        1,
+    )
+    source = source.replace(
+        "    # obtain the trained policy for inference\n"
+        "    policy = runner.get_inference_policy(device=env.unwrapped.device)\n",
+        "    # obtain the trained policy for inference\n"
+        "    if agent_cfg.class_name not in {\"DreamWaQOnPolicyRunner\", \"DreamWaQAMPOnPolicyRunner\"}:\n"
+        "        policy = runner.get_inference_policy(device=env.unwrapped.device)\n",
         1,
     )
     source = source.replace(

@@ -55,6 +55,17 @@ class RuntimeControlContractTest(unittest.TestCase):
         finally:
             os.environ.pop("GOGO_AMP_REWARD_COEF", None)
 
+    def test_amp_reward_mode_override_supports_additive(self) -> None:
+        from training.isaaclab_train import _gogo_apply_amp_diagnostic_overrides
+
+        cfg = SimpleNamespace(algorithm=SimpleNamespace(amp_reward_coef=0.5, amp_reward_mode="lerp"))
+        os.environ["GOGO_AMP_REWARD_MODE"] = "additive"
+        try:
+            _gogo_apply_amp_diagnostic_overrides(cfg)
+            self.assertEqual(cfg.algorithm.amp_reward_mode, "additive")
+        finally:
+            os.environ.pop("GOGO_AMP_REWARD_MODE", None)
+
     def test_terrain_and_fixed_command_overrides_are_applied_together(self) -> None:
         from training.isaaclab_train import _gogo_apply_terrain_and_command_overrides
 

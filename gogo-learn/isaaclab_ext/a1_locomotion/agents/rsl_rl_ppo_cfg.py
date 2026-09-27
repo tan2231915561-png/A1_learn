@@ -48,7 +48,8 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
 
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
-        Path(__file__).resolve().parents[3] / "data/amp/a1_mocap_reference_43d/manifest.json"
+        Path(__file__).resolve().parents[3]
+        / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
     )
     amp_reward_coef: float = 2.0
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
@@ -57,8 +58,10 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
     amp_batch_size: int = 24576
     amp_gradient_penalty_coef: float = 10.0
     amp_instance_noise_std: float = 0.0
-    amp_time_step: float = 1.0
+    # A1 policy/control period: sim.dt=0.002 * decimation=10 = 0.02 s.
+    amp_time_step: float = 0.02
     amp_task_reward_lerp: float = 0.3
+    amp_reward_mode: str = "lerp"
 
 
 @configclass
@@ -789,6 +792,7 @@ class GogoA1PaceDreamWaQAMPRunnerCfg(GogoA1PaceDreamWaQPaperRewardsMixedTerrainP
         cenet_kl_beta=1.0,
         cenet_reconstruction_target="current",
         adaboot=False,
+        amp_reward_coef=0.5,
     )
 
     def __post_init__(self) -> None:
@@ -861,7 +865,8 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         cenet_reconstruction_target="current",
         adaboot=False,
         amp_reward_coef=2.0,
-        amp_task_reward_lerp=0.3,
+        # Lerp semantics: task=0.1, AMP=0.9.
+        amp_task_reward_lerp=0.1,
     )
 
     def __post_init__(self) -> None:
@@ -878,7 +883,22 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         self.policy.detach_cenet_for_actor = True
         self.algorithm.adaboot = False
         self.algorithm.amp_reward_coef = 2.0
-        self.algorithm.amp_task_reward_lerp = 0.3
+        self.algorithm.amp_task_reward_lerp = 0.1
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPReferenceParityRunnerCfg(
+    GogoA1PaceDreamWaQAMPContinuationRunnerCfg
+):
+    """Continuation-compatible runner with the reference-parity AMP contract."""
+
+    experiment_name = "gogo_a1_pace_dreamwaq_amp_reference_parity_v0"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.algorithm.amp_reward_coef = 2.0
+        self.algorithm.amp_task_reward_lerp = 0.1
+        self.algorithm.amp_reward_mode = "lerp"
 
 
 @configclass

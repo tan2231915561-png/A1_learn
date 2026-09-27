@@ -31,6 +31,16 @@ class AmpDeploymentContractTest(unittest.TestCase):
         self.assertIn("GOGO_AMP_DISCRIMINATOR_HIDDEN_DIMS", source)
         self.assertIn("GOGO_AMP_INSTANCE_NOISE_STD", source)
 
+    def test_amp_task_reward_lerp_has_opt_in_override(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_train.py").read_text(encoding="utf-8")
+        self.assertIn("GOGO_AMP_TASK_REWARD_LERP", source)
+        self.assertIn("amp_task_reward_lerp", source)
+
+    def test_explicit_resume_path_enters_checkpoint_loading_branch(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_train.py").read_text(encoding="utf-8")
+        self.assertIn('GOGO_RESUME_PATH', source)
+        self.assertIn('or os.environ.get(\\"GOGO_RESUME_PATH\\")', source)
+
     def test_amp_loader_can_reset_discriminator_for_architecture_probe(self) -> None:
         source = (REPO_ROOT / "gogo_learn/dreamwaq/amp_rsl_rl.py").read_text(encoding="utf-8")
         self.assertIn("GOGO_AMP_RESET_DISCRIMINATOR", source)
@@ -74,6 +84,29 @@ class AmpDeploymentContractTest(unittest.TestCase):
         self.assertIn("self.amp_expert_state_initialization = True", cfg_source)
         self.assertIn("self.amp_expert_state_initialization = False", cfg_source)
 
+    def test_expert_reset_probability_selector_supports_reference_mix(self) -> None:
+        import torch
+
+        from gogo_learn.dreamwaq.amp_reset import sample_expert_reset_env_ids
+
+        env_ids = torch.arange(1000, dtype=torch.long)
+        self.assertEqual(sample_expert_reset_env_ids(env_ids, 0.0).numel(), 0)
+        self.assertEqual(sample_expert_reset_env_ids(env_ids, 1.0).tolist(), env_ids.tolist())
+        generator = torch.Generator(device="cpu").manual_seed(42)
+        selected = sample_expert_reset_env_ids(env_ids, 0.85, generator=generator)
+        self.assertGreaterEqual(selected.numel(), 800)
+        self.assertLessEqual(selected.numel(), 900)
+
+    def test_reference_parity_enables_eighty_five_percent_expert_reset(self) -> None:
+        cfg_source = (REPO_ROOT / "isaaclab_ext/a1_locomotion/pace_dreamwaq_amp_env_cfg.py").read_text(encoding="utf-8")
+        self.assertIn("self.amp_expert_state_initialization = True", cfg_source)
+        self.assertIn("self.amp_expert_state_initialization_prob = 0.85", cfg_source)
+
+    def test_continuation_amp_starts_with_amp_dominant_reward_mix(self) -> None:
+        source = (REPO_ROOT / "isaaclab_ext/a1_locomotion/agents/rsl_rl_ppo_cfg.py").read_text(encoding="utf-8")
+        self.assertIn("amp_task_reward_lerp=0.1", source)
+        self.assertIn("self.algorithm.amp_task_reward_lerp = 0.1", source)
+
     def test_evaluator_loads_policy_without_training_optimizer_or_amp_data(self) -> None:
         source = (REPO_ROOT / "training/evaluate_dreamwaq_locomotion.py").read_text(encoding="utf-8")
         self.assertIn("runner.load(args.checkpoint, load_optimizer=False)", source)
@@ -82,6 +115,12 @@ class AmpDeploymentContractTest(unittest.TestCase):
         registration = (REPO_ROOT / "isaaclab_ext/a1_locomotion/__init__.py").read_text(encoding="utf-8")
         amp_play_block = registration.split('id="Gogo-A1-PACE-DreamWaQ-AMP-Play-v0"', 1)[1].split("gym.register(", 1)[0]
         self.assertIn("GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg", amp_play_block)
+
+    def test_generic_play_launcher_supports_custom_dreamwaq_runners(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_play.py").read_text(encoding="utf-8")
+        self.assertIn('agent_cfg.class_name in {\\"DreamWaQOnPolicyRunner\\", \\"DreamWaQAMPOnPolicyRunner\\"}', source)
+        self.assertIn('DreamWaQActorCritic', source)
+        self.assertIn('runner.load(resume_path, load_optimizer=False)', source)
 
     def test_gui_auto_selects_amp_play_for_amp_checkpoint_paths(self) -> None:
         source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")

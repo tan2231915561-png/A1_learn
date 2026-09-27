@@ -502,6 +502,15 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertIn("self.policy.project_action_std_()", source)
         self.assertIn("_require_finite_tensor", source)
 
+    def test_adaptive_learning_rate_clamps_to_one_e_minus_five(self) -> None:
+        source = (Path(__file__).resolve().parents[1] / "gogo_learn/dreamwaq/rsl_rl.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("self.schedule == \"adaptive\"", source)
+        self.assertIn("max(1.0e-5, self.learning_rate / 1.5)", source)
+        self.assertIn("min(1.0e-2, self.learning_rate * 1.5)", source)
+
     def test_ppo_nonfinite_report_names_bad_intermediate_tensors(self) -> None:
         from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO
 
