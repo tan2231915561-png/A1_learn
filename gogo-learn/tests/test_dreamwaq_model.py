@@ -106,6 +106,57 @@ class DreamWaQModelTest(unittest.TestCase):
         self.assertGreater(grad_norm, 0.0)
         self.assertTrue(torch.isfinite(torch.tensor(grad_norm)))
 
+    def test_history_mlp_mode_uses_history_without_cenet_action_path(self) -> None:
+        torch.manual_seed(37)
+        actor_critic = self._make_actor_critic(
+            actor_input_mode="history_mlp",
+            history_mlp_hidden_dims=[32],
+        )
+        self.assertEqual(actor_critic.actor_input_mode, "history_mlp")
+        self.assertIsNotNone(actor_critic.history_mlp)
+
+        current = torch.randn(4, 45)
+        obs_a = TensorDict(
+            {"policy": torch.cat((torch.zeros(4, 180), current), dim=-1), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+        obs_b = TensorDict(
+            {"policy": torch.cat((torch.ones(4, 180), current), dim=-1), "critic": torch.randn(4, 235)},
+            batch_size=[4],
+        )
+        actions_a = actor_critic.act_inference(obs_a)
+        actions_b = actor_critic.act_inference(obs_b)
+
+        self.assertFalse(torch.allclose(actions_a, actions_b))
+        self.assertIsNone(actor_critic._last_cenet_output)
+
+    def test_history_mlp_mode_accepts_legacy_cenet_checkpoint(self) -> None:
+        legacy = self._make_actor_critic().state_dict()
+        history_mlp = self._make_actor_critic(actor_input_mode="history_mlp")
+
+        result = history_mlp.load_state_dict(legacy)
+
+        self.assertTrue(any(key.startswith("actor.history_mlp.") for key in result.missing_keys))
+        self.assertFalse(any(not key.startswith("actor.history_mlp.") for key in result.missing_keys))
+
+    def test_history_mlp_parameters_are_owned_by_ppo_optimizer(self) -> None:
+        from gogo_learn.dreamwaq.rsl_rl import DreamWaQPPO, PPO
+
+        policy = self._make_actor_critic(actor_input_mode="history_mlp")
+
+        def fake_base_init(algorithm, policy_arg, *args, **kwargs):
+            del args, kwargs
+            algorithm.policy = policy_arg
+            algorithm.learning_rate = 1.0e-3
+
+        with patch.object(PPO, "__init__", fake_base_init):
+            algorithm = DreamWaQPPO(policy, optimizer="adam", learning_rate=1.0e-3)
+
+        history_parameter = next(policy.history_mlp.parameters())
+        self.assertTrue(
+            any(parameter is history_parameter for group in algorithm.optimizer.param_groups for parameter in group["params"])
+        )
+
     def test_sample_mode_inference_is_deterministic(self) -> None:
         torch.manual_seed(29)
         actor_critic = self._make_actor_critic(actor_cenet_mode="sample")

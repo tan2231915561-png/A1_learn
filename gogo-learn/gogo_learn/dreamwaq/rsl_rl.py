@@ -53,6 +53,9 @@ class DreamWaQPPO(PPO):
                 raise TypeError("DreamWaQ actor must expose actor_core for the split PPO/CENet optimizer contract")
             self._cenet_parameters = list(policy.cenet.parameters())
             self._rl_parameters = list(actor_core.parameters()) + list(policy.critic.parameters())
+            history_mlp = getattr(policy, "history_mlp", None)
+            if history_mlp is not None:
+                self._rl_parameters.extend(list(history_mlp.parameters()))
             if hasattr(policy, "std"):
                 self._rl_parameters.append(policy.std)
             elif hasattr(policy, "log_std"):

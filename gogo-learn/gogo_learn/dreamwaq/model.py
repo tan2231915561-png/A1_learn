@@ -263,6 +263,30 @@ class DreamWaQPolicyCore(nn.Module):
         return self.net(torch.cat((current_obs, velocity, context), dim=-1))
 
 
+class DreamWaQHistoryMLP(nn.Module):
+    """Plain temporal encoder used by the history-MLP actor ablation.
+
+    The encoder consumes the five past proprioceptive frames directly and
+    emits the same velocity/context feature contract as CENet.  Keeping that
+    contract lets the existing policy core and old actor checkpoints remain
+    reusable while removing CENet from the action path.
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        history_length: int,
+        output_dim: int,
+        hidden_dims: list[int] | tuple[int, ...] = (128, 64),
+        activation: str = "elu",
+    ) -> None:
+        super().__init__()
+        self.net = _mlp(obs_dim * history_length, hidden_dims, output_dim, activation)
+
+    def forward(self, history: torch.Tensor) -> torch.Tensor:
+        return self.net(history)
+
+
 def reorder_term_major_history(
     history: torch.Tensor,
     history_length: int,
@@ -290,7 +314,7 @@ def reorder_term_major_history(
 
 
 class DreamWaQInferenceActor(nn.Module):
-    """Single-input deployable actor: history -> CENet -> action."""
+    """Single-input deployable CENet actor: history -> CENet -> action."""
 
     def __init__(
         self,
@@ -353,6 +377,42 @@ class DreamWaQInferenceActor(nn.Module):
         return self
 
 
+class DreamWaQHistoryMLPInferenceActor(DreamWaQInferenceActor):
+    """Single-input deployable actor: history -> MLP -> action."""
+
+    def __init__(
+        self,
+        cenet: ContextAidedEstimator,
+        actor_core: DreamWaQPolicyCore,
+        history_mlp: DreamWaQHistoryMLP,
+        obs_dim: int,
+        actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
+        history_includes_current: bool = False,
+    ) -> None:
+        super().__init__(
+            cenet,
+            actor_core,
+            obs_dim,
+            actor_obs_term_dims=actor_obs_term_dims,
+            history_includes_current=history_includes_current,
+        )
+        self.history_mlp = history_mlp
+
+    def forward(self, history: torch.Tensor) -> torch.Tensor:
+        history = self._reorder_history_for_export(history)
+        history_shape = history.shape
+        history = self.history_normalizer(history.reshape(-1, self.obs_dim)).reshape(history_shape)
+        current_obs = history[:, -self.obs_dim :]
+        mlp_history = history[:, : -self.obs_dim] if self.history_includes_current else history
+        features = self.history_mlp(mlp_history)
+        velocity = features[:, : self.cenet.velocity_dim]
+        context = features[:, self.cenet.velocity_dim :]
+        actions = self.actor_core(current_obs, velocity, context)
+        if not bool(torch.isfinite(actions).all()):
+            raise RuntimeError("DreamWaQ history-MLP inference action contains non-finite values")
+        return torch.clamp(actions, min=-20.0, max=20.0)
+
+
 class DreamWaQValueCore(nn.Module):
     def __init__(
         self,
@@ -408,6 +468,8 @@ class DreamWaQActorCritic(nn.Module):
         actor_cenet_mode: str = "deterministic",
         cenet_sample_velocity: bool = False,
         detach_cenet_for_actor: bool = False,
+        actor_input_mode: str = "cenet",
+        history_mlp_hidden_dims: tuple[int, ...] | list[int] = (128, 64),
         **kwargs: dict[str, Any],
     ) -> None:
         if kwargs:
@@ -437,6 +499,9 @@ class DreamWaQActorCritic(nn.Module):
             )
         self.cenet_sample_velocity = bool(cenet_sample_velocity)
         self.detach_cenet_for_actor = bool(detach_cenet_for_actor)
+        self.actor_input_mode = str(actor_input_mode)
+        if self.actor_input_mode not in {"cenet", "history_mlp"}:
+            raise ValueError(f"actor_input_mode must be 'cenet' or 'history_mlp', got {self.actor_input_mode!r}")
         self.noise_std_type = noise_std_type
         self.state_dependent_std = False
         self.min_action_std = float(min_action_std)
@@ -500,13 +565,34 @@ class DreamWaQActorCritic(nn.Module):
             hidden_dims=actor_hidden_dims,
             activation=activation,
         )
-        self.actor = DreamWaQInferenceActor(
-            self.cenet,
-            self._actor_core,
-            self.current_obs_dim,
-            actor_obs_term_dims=self.actor_obs_term_dims,
-            history_includes_current=self.history_includes_current,
+        history_mlp = (
+            DreamWaQHistoryMLP(
+                obs_dim=self.current_obs_dim,
+                history_length=self.history_length,
+                output_dim=self.velocity_dim + self.context_dim,
+                hidden_dims=history_mlp_hidden_dims,
+                activation=activation,
+            )
+            if self.actor_input_mode == "history_mlp"
+            else None
         )
+        if self.actor_input_mode == "history_mlp":
+            self.actor = DreamWaQHistoryMLPInferenceActor(
+                self.cenet,
+                self._actor_core,
+                history_mlp,
+                self.current_obs_dim,
+                actor_obs_term_dims=self.actor_obs_term_dims,
+                history_includes_current=self.history_includes_current,
+            )
+        else:
+            self.actor = DreamWaQInferenceActor(
+                self.cenet,
+                self._actor_core,
+                self.current_obs_dim,
+                actor_obs_term_dims=self.actor_obs_term_dims,
+                history_includes_current=self.history_includes_current,
+            )
         self.critic = DreamWaQValueCore(num_critic_obs, hidden_dims=critic_hidden_dims, activation=activation)
 
         self.actor_obs_normalization = actor_obs_normalization
@@ -551,6 +637,12 @@ class DreamWaQActorCritic(nn.Module):
     def reset(self, dones: torch.Tensor | None = None) -> None:
         pass
 
+    @property
+    def history_mlp(self) -> DreamWaQHistoryMLP | None:
+        if self.actor_input_mode != "history_mlp":
+            return None
+        return self.actor.history_mlp
+
     def forward(self) -> NoReturn:
         raise NotImplementedError
 
@@ -594,11 +686,19 @@ class DreamWaQActorCritic(nn.Module):
         del kwargs
         # Isaac Lab 按 observation term 存历史；CENet 需要按时间帧排列。
         history, current_obs = self.split_actor_history(obs)
-        if deterministic_cenet or self.actor_cenet_mode == "deterministic":
+        if self.actor_input_mode == "history_mlp":
+            features = self.history_mlp(history)
+            velocity = features[:, : self.velocity_dim]
+            context = features[:, self.velocity_dim :]
+            cenet_output = None
+        elif deterministic_cenet or self.actor_cenet_mode == "deterministic":
             cenet_output = self.cenet.deterministic(history, current_obs)
+            velocity = cenet_output.velocity
+            context = cenet_output.context
         else:
             cenet_output = self.cenet(history, current_obs, force_sample=True)
-        velocity = cenet_output.velocity
+            velocity = cenet_output.velocity
+            context = cenet_output.context
         if privileged_velocity is not None:
             # AdaBoot 逐环境选择估计速度或 critic 真值速度，使早期训练不过度依赖尚未收敛的 CENet。
             if use_estimator_mask is None:
@@ -607,7 +707,7 @@ class DreamWaQActorCritic(nn.Module):
                 use_estimator_mask = use_estimator_mask.unsqueeze(-1)
             velocity = torch.where(use_estimator_mask.to(torch.bool), velocity, privileged_velocity)
         actor_velocity = velocity.detach() if self.detach_cenet_for_actor else velocity
-        actor_context = cenet_output.context.detach() if self.detach_cenet_for_actor else cenet_output.context
+        actor_context = context.detach() if self.detach_cenet_for_actor else context
         self._last_cenet_output = cenet_output
         self._last_actor_input = {"current_obs": current_obs, "velocity": actor_velocity, "context": actor_context}
         mean = self._actor_core(current_obs, actor_velocity, actor_context)
@@ -750,5 +850,21 @@ class DreamWaQActorCritic(nn.Module):
             raise ValueError(f"unknown standard deviation type: {self.noise_std_type}")
 
     def load_state_dict(self, state_dict: dict, strict: bool = True) -> bool:
-        super().load_state_dict(state_dict, strict=strict)
-        return True
+        if self.actor_input_mode != "history_mlp" or not strict:
+            return super().load_state_dict(state_dict, strict=strict)
+
+        # A history-MLP experiment intentionally starts its new temporal
+        # encoder from random weights while reusing the legacy CENet/actor/
+        # critic weights.  Reject every incompatibility except those new keys.
+        result = super().load_state_dict(state_dict, strict=False)
+        invalid_missing = [key for key in result.missing_keys if not key.startswith("actor.history_mlp.")]
+        if invalid_missing or result.unexpected_keys:
+            raise RuntimeError(
+                "incompatible checkpoint for history-MLP actor: "
+                f"missing={invalid_missing}, unexpected={result.unexpected_keys}"
+            )
+        print(
+            "[INFO] Loaded legacy DreamWaQ checkpoint; history_mlp parameters remain initialized from config.",
+            flush=True,
+        )
+        return result
