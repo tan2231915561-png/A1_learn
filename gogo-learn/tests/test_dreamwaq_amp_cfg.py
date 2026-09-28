@@ -121,7 +121,9 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         env_cfg = GogoA1PaceDreamWaQAMPContinuationEnvCfg()
         runner_cfg = GogoA1PaceDreamWaQAMPContinuationRunnerCfg()
 
-        self.assertEqual(env_cfg.scene.terrain.max_init_terrain_level, 1)
+        self.assertEqual(env_cfg.scene.terrain.max_init_terrain_level, 3)
+        self.assertTrue(env_cfg.scene.terrain.terrain_generator.curriculum)
+        self.assertIsNotNone(env_cfg.curriculum.terrain_levels)
         self.assertIsNotNone(env_cfg.events.push_robot)
         self.assertIsNotNone(env_cfg.events.base_external_force_torque)
         self.assertIsNotNone(env_cfg.events.actuator_gains)

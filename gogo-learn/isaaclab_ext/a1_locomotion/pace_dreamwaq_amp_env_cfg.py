@@ -179,7 +179,9 @@ class GogoA1PaceDreamWaQAMPContinuationEnvCfg(
     def __post_init__(self) -> None:
         super().__post_init__()
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
-        self.scene.terrain.max_init_terrain_level = 1
+        # Option 2: expose levels 0..3 at reset while retaining the normal
+        # success/failure terrain curriculum updates during training.
+        self.scene.terrain.max_init_terrain_level = 3
         self.amp_expert_state_initialization = False
         self.amp_expert_state_initialization_prob = 0.85
         _apply_amp_robustness_randomization(self)
