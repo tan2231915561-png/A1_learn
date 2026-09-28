@@ -67,7 +67,6 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(runner.algorithm.amp_reward_coef, 2.0)
         self.assertEqual(runner.algorithm.amp_task_reward_lerp, 0.1)
         self.assertEqual(runner.algorithm.amp_reward_mode, "lerp")
-        self.assertEqual(runner.policy.actor_input_mode, "history_mlp")
         self.assertEqual(runner.class_name, "DreamWaQAMPOnPolicyRunner")
         self.assertEqual(runner.algorithm.class_name, "DreamWaQAMPPPO")
 

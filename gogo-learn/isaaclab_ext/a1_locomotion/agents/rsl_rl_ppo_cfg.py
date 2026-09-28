@@ -21,8 +21,6 @@ class GogoDreamWaQActorCriticCfg(RslRlPpoActorCriticCfg):
     actor_cenet_mode: str = "deterministic"
     cenet_sample_velocity: bool = False
     detach_cenet_for_actor: bool = False
-    actor_input_mode: str = "cenet"
-    history_mlp_hidden_dims: list[int] = [128, 64]
     min_action_std: float = 0.10
     max_action_std: float = 2.0
     cenet_encoder_hidden_dims: list[int] = [128, 64]
@@ -901,8 +899,6 @@ class GogoA1PaceDreamWaQAMPReferenceParityRunnerCfg(
         self.algorithm.amp_reward_coef = 2.0
         self.algorithm.amp_task_reward_lerp = 0.1
         self.algorithm.amp_reward_mode = "lerp"
-        self.policy.actor_input_mode = "history_mlp"
-        self.policy.history_mlp_hidden_dims = [128, 64]
 
 
 @configclass
