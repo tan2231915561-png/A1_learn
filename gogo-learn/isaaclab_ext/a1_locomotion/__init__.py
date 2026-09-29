@@ -29,6 +29,22 @@ def _register_dreamwaq_rsl_rl_classes() -> None:
 _register_dreamwaq_rsl_rl_classes()
 
 
+def _register_amp_mlp_rsl_rl_classes() -> None:
+    try:
+        import rsl_rl.runners.on_policy_runner as on_policy_runner
+        from gogo_learn.amp_mlp.amp_rsl_rl import AMPMLPPPO, AMPMLPOnPolicyRunner
+    except ModuleNotFoundError:
+        if os.environ.get("GOGO_REQUIRE_DREAMWAQ_RSL", "0") not in {"0", "false", "False", "no", "No", ""}:
+            raise
+        return
+
+    on_policy_runner.AMPMLPPPO = AMPMLPPPO
+    on_policy_runner.AMPMLPOnPolicyRunner = AMPMLPOnPolicyRunner
+
+
+_register_amp_mlp_rsl_rl_classes()
+
+
 gym.register(
     id="Gogo-A1-DreamWaQ-Rough-v0",
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
@@ -2386,6 +2402,38 @@ gym.register(
     kwargs={
         "env_cfg_entry_point": f"{__name__}.pace_dreamwaq_amp_env_cfg:GogoA1PaceDreamWaQAMPReferenceEnvCfg",
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:GogoA1PaceDreamWaQAMPRunnerCfg",
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-AMP-MLP-Flat-v0",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_amp_env_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceAMPMLPFlatRunnerCfg"
+        ),
+    },
+)
+
+gym.register(
+    id="Gogo-A1-PACE-AMP-MLP-Flat-Play-v0",
+    entry_point=f"{__name__}.envs:DreamWaQAMPEnv",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": (
+            f"{__name__}.pace_dreamwaq_amp_env_cfg:"
+            "GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg"
+        ),
+        "rsl_rl_cfg_entry_point": (
+            f"{agents.__name__}.rsl_rl_ppo_cfg:"
+            "GogoA1PaceAMPMLPFlatPlayRunnerCfg"
+        ),
     },
 )
 

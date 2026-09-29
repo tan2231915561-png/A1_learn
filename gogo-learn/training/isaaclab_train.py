@@ -248,7 +248,7 @@ def _is_gogo_a1_motor_task(task: str | None) -> bool:
 
 
 def _is_manifest_pace_dreamwaq_task(task: str | None) -> bool:
-    return str(task or "").startswith("Gogo-A1-PACE-DreamWaQ-")
+    return str(task or "").startswith(("Gogo-A1-PACE-DreamWaQ-", "Gogo-A1-PACE-AMP-MLP-"))
 
 
 def _verify_reference_rsl_runtime() -> None:
@@ -735,6 +735,11 @@ if __name__ == "__main__":
         "    elif agent_cfg.class_name == \"DreamWaQAMPOnPolicyRunner\":\n"
         "        import rsl_rl.runners.on_policy_runner as _gogo_runner_module\n"
         "        runner = _gogo_runner_module.DreamWaQAMPOnPolicyRunner(\n"
+        "            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device\n"
+        "        )\n"
+        "    elif agent_cfg.class_name == \"AMPMLPOnPolicyRunner\":\n"
+        "        import rsl_rl.runners.on_policy_runner as _gogo_runner_module\n"
+        "        runner = _gogo_runner_module.AMPMLPOnPolicyRunner(\n"
         "            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device\n"
         "        )\n"
         "    elif agent_cfg.class_name == \"DistillationRunner\":\n",

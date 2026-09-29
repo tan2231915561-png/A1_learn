@@ -24,14 +24,16 @@ AMP discriminator, AMP normalizer, and AMP replay state.
 
 The new task uses the IsaacLab/rsl_rl standard interfaces:
 
-- Actor: standard `MLPModel`, input observation group `policy`, output 12
-  actions, hidden dimensions `[512, 256, 128]`, ELU activation, trainable
-  Gaussian action standard deviation.
+- Actor: installed rsl_rl `ActorCritic` standard MLP, input observation group
+  `policy`, output 12 actions, hidden dimensions `[512, 256, 128]`, ELU
+  activation, trainable Gaussian action standard deviation.
 - Critic: standard `MLPModel`, input observation group `critic`, output one
   value, hidden dimensions `[512, 256, 128]`.
-- Actor input: the existing single-frame A1 policy observation (45D). No CENet,
-  VAE, history stack, velocity estimator, reconstruction loss, or second
-  optimizer is present.
+- Actor input: the existing A1 `policy` observation group is kept unchanged.
+  In the flat AMP environment this is the existing six-frame flattened policy
+  input (currently 225D for policy and 235D for critic), so no observation producer, history length, or input
+  width is changed. The replacement is only the network topology: no CENet,
+  VAE, velocity estimator, reconstruction loss, or second optimizer is present.
 - Critic input: the existing privileged critic observation group. The critic
   remains asymmetric and can use terrain/domain-randomization information.
 - AMP input: the existing 31D state contract, in exactly this order:
@@ -89,11 +91,10 @@ dataset, matching the reference baseline requested for validation.
 
 ## Task And Launcher Surface
 
-Add separate training and play tasks:
+Add separate flat-only training and play tasks:
 
-- `Gogo-A1-PACE-AMP-MLP-v0`
-- `Gogo-A1-PACE-AMP-MLP-Play-v0`
-- flat counterparts for the initial parity run.
+- `Gogo-A1-PACE-AMP-MLP-Flat-v0`
+- `Gogo-A1-PACE-AMP-MLP-Flat-Play-v0`
 
 The new runner configuration uses an experiment name containing
 `gogo_a1_pace_amp_mlp_v0`, defaults to 300 iterations for the parity smoke
@@ -114,8 +115,8 @@ loading a pure-MLP checkpoint restores the complete AMP state by default.
 Tests must cover:
 
 - pure MLP policy construction has no CENet/VAE/history optimizer;
-- actor consumes 45D policy input and critic consumes the configured critic
-  group;
+- actor consumes the existing flattened `policy` group and critic consumes the
+  configured critic group;
 - 31D AMP state and terminal correction remain unchanged;
 - additive reward is exactly task plus AMP reward;
 - discriminator and AMP normalizer update during one synthetic PPO update;

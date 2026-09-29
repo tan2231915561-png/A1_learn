@@ -2557,3 +2557,66 @@ class GogoA1StairClimbFlatEdgeFrontFootOnlyX058X068PPORunnerCfg(
         desired_kl=0.00155,
         max_grad_norm=0.58,
     )
+
+
+@configclass
+class GogoA1AMPMLPAlgorithmCfg(RslRlPpoAlgorithmCfg):
+    """Reference-style AMP algorithm for the isolated flat pure-MLP path."""
+
+    class_name: str = "AMPMLPPPO"
+    amp_manifest_path: str = str(
+        Path(__file__).resolve().parents[3]
+        / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+    )
+    amp_reward_coef: float = 0.5
+    amp_discriminator_hidden_dims: list[int] = [1024, 512]
+    amp_replay_buffer_size: int = 1_000_000
+    amp_batch_size: int = 24_576
+    amp_gradient_penalty_coef: float = 10.0
+    amp_instance_noise_std: float = 0.0
+    amp_time_step: float = 0.02
+    amp_reward_mode: str = "additive"
+
+
+@configclass
+class GogoA1PaceAMPMLPFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
+    """Flat reference-parity AMP runner using only standard MLP actor/critic."""
+
+    class_name: str = "AMPMLPOnPolicyRunner"
+    num_steps_per_env = 24
+    max_iterations = 300
+    save_interval = 50
+    experiment_name = "gogo_a1_pace_amp_mlp_flat_v0"
+    obs_groups = {"policy": ["policy"], "critic": ["critic"]}
+    policy = RslRlPpoActorCriticCfg(
+        class_name="ActorCritic",
+        init_noise_std=1.0,
+        actor_obs_normalization=False,
+        critic_obs_normalization=False,
+        actor_hidden_dims=[512, 256, 128],
+        critic_hidden_dims=[512, 256, 128],
+        activation="elu",
+    )
+    algorithm = GogoA1AMPMLPAlgorithmCfg(
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.01,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=1.0e-3,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=1.0,
+    )
+
+
+@configclass
+class GogoA1PaceAMPMLPFlatPlayRunnerCfg(GogoA1PaceAMPMLPFlatRunnerCfg):
+    """Play configuration for a pure-MLP AMP flat checkpoint."""
+
+    max_iterations = 1
+    save_interval = 1
+    experiment_name = "gogo_a1_pace_amp_mlp_flat_play_v0"
