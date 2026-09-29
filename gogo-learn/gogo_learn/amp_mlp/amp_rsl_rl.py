@@ -47,11 +47,16 @@ class AMPMLPPPO(PPO):
         amp_gradient_penalty_coef: float = 10.0,
         amp_instance_noise_std: float = 0.0,
         amp_time_step: float = 0.02,
+        amp_task_reward_lerp: float = 0.1,
         amp_reward_mode: str = "additive",
         **kwargs: Any,
     ) -> None:
-        if str(amp_reward_mode).strip().lower() != "additive":
-            raise ValueError("AMPMLPPPO only supports additive task_reward + amp_reward")
+        self.amp_reward_mode = str(amp_reward_mode).strip().lower()
+        self.amp_task_reward_lerp = float(amp_task_reward_lerp)
+        if self.amp_reward_mode not in {"additive", "lerp"}:
+            raise ValueError("AMPMLPPPO amp_reward_mode must be 'additive' or 'lerp'")
+        if not 0.0 <= self.amp_task_reward_lerp <= 1.0:
+            raise ValueError("amp_task_reward_lerp must be in [0, 1]")
         kwargs.pop("share_cnn_encoders", None)
         optimizer = kwargs.pop("optimizer", "adam")
         if optimizer != "adam":
@@ -148,7 +153,15 @@ class AMPMLPPPO(PPO):
             time_step=self.amp_time_step,
         )
         task_reward = rewards.detach().clone().reshape(disc_reward.shape)
-        final_reward = task_reward + disc_reward
+        if self.amp_reward_mode == "additive":
+            final_reward = task_reward + disc_reward
+        else:
+            # Match the existing reference-compatible DreamWaQ AMP contract:
+            # task_reward_lerp=0.1 means 10% task and 90% AMP.
+            final_reward = (
+                (1.0 - self.amp_task_reward_lerp) * disc_reward
+                + self.amp_task_reward_lerp * task_reward
+            )
         if not bool(torch.isfinite(final_reward).all()):
             raise FloatingPointError("combined AMP reward contains NaN/Inf")
         self._amp_last_reward = float(disc_reward.mean().item())

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 from tensordict import TensorDict
@@ -94,6 +95,16 @@ def test_amp_mlp_checkpoint_state_restores_amp_components():
         torch.equal(left, right)
         for left, right in zip(restored.amp_discriminator.parameters(), algorithm.amp_discriminator.parameters())
     )
+
+
+def test_amp_mlp_lerp_uses_ten_percent_task_and_ninety_percent_amp():
+    algorithm, obs = _make_amp_algorithm()
+    algorithm.amp_reward_mode = "lerp"
+    algorithm.amp_task_reward_lerp = 0.1
+    algorithm.act(obs)
+    with patch.object(algorithm.amp_discriminator, "reward", return_value=torch.full((4,), 2.0)):
+        algorithm.process_env_step(obs, torch.full((4,), 3.0), torch.zeros(4), {})
+    assert torch.allclose(algorithm.storage.rewards[0, :, 0], torch.full((4,), 2.1))
 
 
 def test_new_flat_task_registration_is_additive():

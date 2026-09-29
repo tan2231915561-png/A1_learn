@@ -2575,7 +2575,8 @@ class GogoA1AMPMLPAlgorithmCfg(RslRlPpoAlgorithmCfg):
     amp_gradient_penalty_coef: float = 10.0
     amp_instance_noise_std: float = 0.0
     amp_time_step: float = 0.02
-    amp_reward_mode: str = "additive"
+    amp_task_reward_lerp: float = 0.1
+    amp_reward_mode: str = "lerp"
 
 
 @configclass
@@ -2584,9 +2585,9 @@ class GogoA1PaceAMPMLPFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
 
     class_name: str = "AMPMLPOnPolicyRunner"
     num_steps_per_env = 24
-    max_iterations = 300
+    max_iterations = 1000
     save_interval = 50
-    experiment_name = "gogo_a1_pace_amp_mlp_flat_v0"
+    experiment_name = "gogo_a1_pace_amp_mlp_flat_fulltask_mix01_v0"
     obs_groups = {"policy": ["policy"], "critic": ["critic"]}
     policy = RslRlPpoActorCriticCfg(
         class_name="ActorCritic",
