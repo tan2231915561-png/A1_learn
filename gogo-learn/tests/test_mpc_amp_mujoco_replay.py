@@ -139,6 +139,22 @@ class CatalogSelectionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "schema"):
                 load_motion_catalog(manifest)
 
+    def test_catalog_rejects_malformed_integer_metadata_with_field_context(self) -> None:
+        cases = [
+            ("amp_state_dim", None),
+            ("amp_transition_dim", "62"),
+            ("num_sequences", 3.0),
+            ("num_sequences", 4),
+        ]
+        for field, value in cases:
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                manifest = _write_catalog(Path(directory))
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+                payload[field] = value
+                manifest.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, field):
+                    load_motion_catalog(manifest)
+
     def test_temporary_manifest_and_npz_load_through_existing_replay_loader(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -215,6 +231,10 @@ class CatalogSelectionTest(unittest.TestCase):
 class TransformAndInterpolationTest(unittest.TestCase):
     def test_xyzw_to_wxyz_normalizes_and_rejects_invalid_quaternions(self) -> None:
         np.testing.assert_allclose(xyzw_to_wxyz(np.array([0.0, 0.0, 0.0, 2.0])), [1.0, 0.0, 0.0, 0.0])
+        huge = xyzw_to_wxyz(np.array([1.0e308, 0.0, 0.0, 0.0]))
+        np.testing.assert_allclose(huge, [0.0, 1.0, 0.0, 0.0])
+        self.assertTrue(np.isfinite(huge).all())
+        self.assertAlmostEqual(float(np.linalg.norm(huge)), 1.0)
         with self.assertRaises(ValueError):
             xyzw_to_wxyz(np.zeros(4))
         with self.assertRaises(ValueError):
@@ -255,6 +275,23 @@ class TransformAndInterpolationTest(unittest.TestCase):
             interpolate_motion_state(motion, 0, 1, 0.5, origin="bad")
         with self.assertRaises(IndexError):
             interpolate_motion_state(motion, 0, 2, 0.5, origin="local")
+
+    def test_interpolation_indices_require_exact_integer_types(self) -> None:
+        motion = _synthetic_motion()
+        for invalid in (0.9, 1.0, np.float64(1.0)):
+            with self.subTest(position="lower", value=invalid), self.assertRaises(TypeError):
+                interpolate_motion_state(motion, invalid, 1, 0.5, origin="local")
+            with self.subTest(position="upper", value=invalid), self.assertRaises(TypeError):
+                interpolate_motion_state(motion, 0, invalid, 0.5, origin="local")
+
+        state = interpolate_motion_state(
+            motion,
+            np.int64(0),
+            np.int64(1),
+            0.5,
+            origin="local",
+        )
+        self.assertAlmostEqual(state.time_s, 0.01)
 
 
 class RealMujocoReplayTest(unittest.TestCase):
@@ -297,6 +334,67 @@ class RealMujocoReplayTest(unittest.TestCase):
         self.assertTrue(np.isfinite(data.qpos).all())
         self.assertTrue(np.isfinite(data.qvel).all())
 
+    def test_real_menagerie_free_joint_velocity_frames(self) -> None:
+        if self.mujoco is None:
+            self.skipTest("MuJoCo or the checked local A1 model is unavailable")
+
+        motion = load_replay_motion(APPROVED_DATASET / "manifest.json", sequence="first")
+        model = self.mujoco.MjModel.from_xml_path(str(APPROVED_MODEL))
+        data = self.mujoco.MjData(model)
+        binding = build_mujoco_binding(self.mujoco, model, JOINT_NAMES)
+        yaw_90 = np.array([0.0, 0.0, np.sqrt(0.5), np.sqrt(0.5)])
+        body_linear = np.array([1.0, 2.0, 3.0])
+        body_angular = np.array([0.4, -0.5, 0.6])
+        state = replace(
+            interpolate_motion_state(motion, 0, 0, 0.0, origin="local"),
+            root_quat_xyzw=yaw_90,
+            base_lin_vel_body=body_linear,
+            base_ang_vel_body=body_angular,
+        )
+
+        apply_recorded_state(self.mujoco, model, data, binding, state)
+
+        root_dof = binding.root_dof_address
+        np.testing.assert_allclose(
+            data.qvel[root_dof : root_dof + 3],
+            rotate_vector_xyzw(yaw_90, body_linear),
+            atol=1.0e-12,
+        )
+        np.testing.assert_allclose(
+            data.qvel[root_dof + 3 : root_dof + 6],
+            body_angular,
+            atol=1.0e-12,
+        )
+        free_joint_id = int(
+            np.flatnonzero(model.jnt_type == int(self.mujoco.mjtJoint.mjJNT_FREE))[0]
+        )
+        root_body_id = int(model.jnt_bodyid[free_joint_id])
+        local_velocity = np.zeros(6, dtype=np.float64)
+        global_velocity = np.zeros(6, dtype=np.float64)
+        self.mujoco.mj_objectVelocity(
+            model,
+            data,
+            self.mujoco.mjtObj.mjOBJ_BODY,
+            root_body_id,
+            local_velocity,
+            1,
+        )
+        self.mujoco.mj_objectVelocity(
+            model,
+            data,
+            self.mujoco.mjtObj.mjOBJ_BODY,
+            root_body_id,
+            global_velocity,
+            0,
+        )
+        expected_global_angular = rotate_vector_xyzw(yaw_90, body_angular)
+        np.testing.assert_allclose(global_velocity[:3], expected_global_angular, atol=1.0e-12)
+        np.testing.assert_allclose(
+            data.ximat[root_body_id].reshape(3, 3) @ local_velocity[:3],
+            global_velocity[:3],
+            atol=1.0e-12,
+        )
+
     def test_binding_rejects_duplicates_and_missing_joints(self) -> None:
         if self.mujoco is None:
             self.skipTest("MuJoCo or the checked local A1 model is unavailable")
@@ -338,6 +436,19 @@ class PlayerCliTest(unittest.TestCase):
         self.assertIn("46", result.stdout)
         self.assertIn("transition_forward_to_backward", result.stdout)
         self.assertNotIn("mujoco", result.stderr.lower())
+
+    def test_malformed_manifest_is_argparse_error_without_traceback(self) -> None:
+        for mode in (("--list",), ("--index", "1")):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                manifest = _write_catalog(Path(directory))
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+                payload["amp_state_dim"] = None
+                manifest.write_text(json.dumps(payload), encoding="utf-8")
+                result = self._run_player("--dataset", str(manifest), *mode)
+
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("amp_state_dim", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
 
     def test_list_rejects_explicit_selectors_and_playback_options(self) -> None:
         conflicts = [

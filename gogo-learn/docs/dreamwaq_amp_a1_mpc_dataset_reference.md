@@ -305,7 +305,7 @@ Verified on 2026-09-09:
 - All raw `actual_state_valid` values equal to 1.
 - Base height and attitude remained finite and stable.
 - New partial conversion audit passed.
-- Full merged replay audit passed for all 41 motions.
+- Full merged replay audit passed for all 46 motions.
 - AMP loader loaded 31D states, 62D transitions, all 11 styles, and 9,159
   transitions.
 - IsaacLab AMP system smoke passed reset and rollout on CUDA.

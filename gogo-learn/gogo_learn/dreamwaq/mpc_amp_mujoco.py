@@ -51,6 +51,21 @@ def resolve_manifest_path(dataset: str | Path) -> Path:
     return path
 
 
+def _manifest_integer(payload: dict[str, Any], field: str) -> int:
+    raw_value = payload.get(field)
+    try:
+        value = int(raw_value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"manifest field {field!r} must be an integer, got {raw_value!r}"
+        ) from exc
+    if isinstance(raw_value, bool) or not isinstance(raw_value, int):
+        raise ValueError(
+            f"manifest field {field!r} must be an integer, got {raw_value!r}"
+        )
+    return value
+
+
 def load_motion_catalog(dataset: str | Path) -> list[MotionEntry]:
     """Load and validate the ordered motion catalog from a replay manifest."""
     manifest_path = resolve_manifest_path(dataset)
@@ -65,15 +80,26 @@ def load_motion_catalog(dataset: str | Path) -> list[MotionEntry]:
             "unsupported replay manifest schema: "
             f"{payload.get('schema')!r}; expected 'gogo_a1_pace_amp/v3'"
         )
-    if int(payload.get("amp_state_dim", 0)) != 31 or int(payload.get("amp_transition_dim", 0)) != 62:
-        raise ValueError("replay manifest must declare AMP dimensions 31 and 62")
+    amp_state_dim = _manifest_integer(payload, "amp_state_dim")
+    amp_transition_dim = _manifest_integer(payload, "amp_transition_dim")
+    if amp_state_dim != 31:
+        raise ValueError(
+            f"manifest field 'amp_state_dim' must equal 31, got {amp_state_dim}"
+        )
+    if amp_transition_dim != 62:
+        raise ValueError(
+            f"manifest field 'amp_transition_dim' must equal 62, got {amp_transition_dim}"
+        )
     records = payload.get("motions")
     if not isinstance(records, list) or not records:
         raise ValueError("replay manifest contains no motions")
-    if "num_sequences" in payload and int(payload["num_sequences"]) != len(records):
-        raise ValueError(
-            f"manifest num_sequences={payload['num_sequences']!r} does not match {len(records)} motions"
-        )
+    if "num_sequences" in payload:
+        num_sequences = _manifest_integer(payload, "num_sequences")
+        if num_sequences != len(records):
+            raise ValueError(
+                f"manifest field 'num_sequences' is {num_sequences}, "
+                f"but the manifest contains {len(records)} motions"
+            )
 
     catalog: list[MotionEntry] = []
     names: set[str] = set()
@@ -175,10 +201,17 @@ def _normalized_xyzw(quaternion: np.ndarray) -> np.ndarray:
     value = np.asarray(quaternion, dtype=np.float64)
     if value.shape != (4,) or not np.isfinite(value).all():
         raise ValueError("quaternion must be a finite four-vector")
-    norm = float(np.linalg.norm(value))
-    if norm <= 1.0e-12:
+    scale = float(np.max(np.abs(value)))
+    if scale == 0.0:
         raise ValueError("quaternion norm must be positive")
-    return value / norm
+    scaled = value / scale
+    norm = float(np.linalg.norm(scaled))
+    if not np.isfinite(norm) or norm == 0.0:
+        raise ValueError("quaternion norm must be positive and finite")
+    normalized = scaled / norm
+    if not np.isfinite(normalized).all() or float(np.linalg.norm(normalized)) == 0.0:
+        raise ValueError("normalized quaternion must be finite and non-zero")
+    return normalized
 
 
 def xyzw_to_wxyz(quaternion: np.ndarray) -> np.ndarray:
@@ -252,19 +285,19 @@ def interpolate_motion_state(
     """Interpolate one recorded interval into a kinematic state."""
     if origin not in {"local", "recorded"}:
         raise ValueError("origin must be 'local' or 'recorded'")
-    if isinstance(lower, bool) or isinstance(upper, bool):
-        raise TypeError("interpolation frame indices must be integers")
+    for name, index in (("lower", lower), ("upper", upper)):
+        if isinstance(index, (bool, np.bool_)) or not isinstance(index, (int, np.integer)):
+            raise TypeError(f"{name} interpolation frame index must be an integer")
+    lower = int(lower)
+    upper = int(upper)
     frame_count = int(np.asarray(motion.time_s).shape[0])
-    if not (0 <= int(lower) < frame_count and 0 <= int(upper) < frame_count):
+    if not (0 <= lower < frame_count and 0 <= upper < frame_count):
         raise IndexError("interpolation frame is outside the motion")
-    if int(lower) > int(upper):
+    if lower > upper:
         raise ValueError("lower interpolation frame must not exceed upper frame")
     alpha = float(alpha)
     if not np.isfinite(alpha) or not 0.0 <= alpha <= 1.0:
         raise ValueError("alpha must be within [0, 1]")
-
-    lower = int(lower)
-    upper = int(upper)
 
     def blend(name: str) -> np.ndarray:
         values = _motion_array(motion, name)
@@ -320,13 +353,21 @@ def apply_recorded_state(
 ) -> None:
     """Write a recorded state directly and refresh derived MuJoCo quantities."""
     root_pos = np.asarray(state.root_pos, dtype=np.float64)
+    base_ang_vel_body = np.asarray(state.base_ang_vel_body, dtype=np.float64)
     joint_pos = np.asarray(state.joint_pos, dtype=np.float64)
     joint_vel = np.asarray(state.joint_vel, dtype=np.float64)
     if root_pos.shape != (3,) or joint_pos.shape != binding.joint_qpos_addresses.shape:
         raise ValueError("recorded root/joint position shapes do not match the MuJoCo binding")
+    if base_ang_vel_body.shape != (3,):
+        raise ValueError("recorded root angular velocity must be a three-vector")
     if joint_vel.shape != binding.joint_dof_addresses.shape:
         raise ValueError("recorded joint velocity shape does not match the MuJoCo binding")
-    if not np.isfinite(root_pos).all() or not np.isfinite(joint_pos).all() or not np.isfinite(joint_vel).all():
+    if (
+        not np.isfinite(root_pos).all()
+        or not np.isfinite(base_ang_vel_body).all()
+        or not np.isfinite(joint_pos).all()
+        or not np.isfinite(joint_vel).all()
+    ):
         raise ValueError("recorded state contains non-finite position or velocity values")
     if not np.isfinite(float(state.time_s)):
         raise ValueError("recorded state time must be finite")
@@ -338,9 +379,7 @@ def apply_recorded_state(
     data.qvel[root_dof : root_dof + 3] = rotate_vector_xyzw(
         state.root_quat_xyzw, state.base_lin_vel_body
     )
-    data.qvel[root_dof + 3 : root_dof + 6] = rotate_vector_xyzw(
-        state.root_quat_xyzw, state.base_ang_vel_body
-    )
+    data.qvel[root_dof + 3 : root_dof + 6] = base_ang_vel_body
     data.qpos[binding.joint_qpos_addresses] = joint_pos
     data.qvel[binding.joint_dof_addresses] = joint_vel
     data.time = float(state.time_s)
