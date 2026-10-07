@@ -433,7 +433,7 @@ def _play(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if "--list" in arguments and not any(option in arguments for option in ("--help", "-h")):
+    if "--list" in arguments:
         conflicts = _list_mode_conflicts(arguments)
         if conflicts:
             parser.error(

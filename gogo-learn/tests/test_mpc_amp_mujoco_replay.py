@@ -369,6 +369,23 @@ class PlayerCliTest(unittest.TestCase):
                 self.assertIn("--list", result.stderr)
                 self.assertIn(conflict[0], result.stderr)
 
+    def test_list_help_rejects_explicit_selector_or_playback_option(self) -> None:
+        conflicts = [
+            ("--help", "--index", "1"),
+            ("-h", "--speed", "0"),
+        ]
+        for conflict in conflicts:
+            with self.subTest(conflict=conflict):
+                result = self._run_player("--list", *conflict)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--list", result.stderr)
+                self.assertIn(conflict[1], result.stderr)
+
+    def test_list_help_without_conflicts_returns_zero(self) -> None:
+        result = self._run_player("--list", "--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("usage:", result.stdout.lower())
+
     def test_start_frame_validation_happens_before_viewer_launch(self) -> None:
         if not APPROVED_MODEL.is_file():
             self.skipTest("checked local A1 model is unavailable")
