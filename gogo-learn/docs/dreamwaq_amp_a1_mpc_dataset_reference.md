@@ -13,7 +13,7 @@ C:\Users\22319\.config\superpowers\worktrees\A1_Base\dreamwaq-pace-baseline-port
 
 Verified contents:
 
-- 46 motion sequences, 11,377 frames, 11,341 transitions.
+- 46 motion sequences, 11,387 frames, 11,341 transitions.
 - 50 Hz sampling.
 - All 11 styles: stand, forward_slow, forward_medium, forward_fast,
   backward, lateral_left, lateral_right, turn_left, turn_right, mixed_left,
@@ -335,6 +335,9 @@ List all 46 motions without loading MuJoCo or opening a viewer:
 ```powershell
 & $python training\play_a1_mpc_amp_mujoco.py --dataset $dataset --list
 ```
+
+`--list` is a catalog-only mode. It may be combined only with `--dataset` (or
+normal `--help`); selectors and playback options are rejected explicitly.
 
 Play one-based catalog entry 1, the transition sequence by its unique suffix,
 all `forward_medium` motions, or all 46 motions in manifest order:

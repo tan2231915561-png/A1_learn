@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from contextlib import redirect_stderr
+from dataclasses import replace
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -314,12 +319,127 @@ class PlayerCliTest(unittest.TestCase):
     def test_list_prints_catalog_without_model(self) -> None:
         if not PLAYER.is_file():
             self.fail(f"missing player: {PLAYER}")
-        result = self._run_player("--dataset", str(APPROVED_DATASET), "--list")
+        with tempfile.TemporaryDirectory() as directory:
+            blocker = Path(directory) / "mujoco.py"
+            blocker.write_text("raise RuntimeError('mujoco imported during --list')\n", encoding="utf-8")
+            environment = os.environ.copy()
+            environment["PYTHONPATH"] = os.pathsep.join(
+                [str(blocker.parent), environment.get("PYTHONPATH", "")]
+            ).rstrip(os.pathsep)
+            result = subprocess.run(
+                [sys.executable, str(PLAYER), "--dataset", str(APPROVED_DATASET), "--list"],
+                text=True,
+                capture_output=True,
+                check=False,
+                env=environment,
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1", result.stdout)
         self.assertIn("46", result.stdout)
         self.assertIn("transition_forward_to_backward", result.stdout)
         self.assertNotIn("mujoco", result.stderr.lower())
+
+    def test_list_rejects_explicit_selectors_and_playback_options(self) -> None:
+        conflicts = [
+            ("--index", "1"),
+            ("--sequence", "transition_forward_to_backward"),
+            ("--style", "stand"),
+            ("--all",),
+            ("--model", str(APPROVED_MODEL)),
+            ("--speed", "1.0"),
+            ("--pause-between", "1.0"),
+            ("--repeat", "1"),
+            ("--loop",),
+            ("--substeps", "1"),
+            ("--origin", "local"),
+            ("--start-frame", "0"),
+            ("--headless",),
+            ("--max-frames", "1"),
+            ("--no-realtime",),
+        ]
+        for conflict in conflicts:
+            with self.subTest(conflict=conflict):
+                result = self._run_player(
+                    "--dataset",
+                    str(APPROVED_DATASET),
+                    "--list",
+                    *conflict,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--list", result.stderr)
+                self.assertIn(conflict[0], result.stderr)
+
+    def test_start_frame_validation_happens_before_viewer_launch(self) -> None:
+        if not APPROVED_MODEL.is_file():
+            self.skipTest("checked local A1 model is unavailable")
+        try:
+            import mujoco.viewer
+        except ImportError:
+            self.skipTest("MuJoCo viewer is unavailable")
+        from training import play_a1_mpc_amp_mujoco as player
+
+        with mock.patch.object(mujoco.viewer, "launch_passive") as launch_passive:
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    player.main(
+                        [
+                            "--dataset",
+                            str(APPROVED_DATASET),
+                            "--model",
+                            str(APPROVED_MODEL),
+                            "--index",
+                            "1",
+                            "--start-frame",
+                            "338",
+                        ]
+                    )
+
+        self.assertEqual(error.exception.code, 2)
+        launch_passive.assert_not_called()
+
+    def test_all_selected_motions_load_before_viewer_launch(self) -> None:
+        if not APPROVED_MODEL.is_file():
+            self.skipTest("checked local A1 model is unavailable")
+        try:
+            import mujoco.viewer
+        except ImportError:
+            self.skipTest("MuJoCo viewer is unavailable")
+        from training import play_a1_mpc_amp_mujoco as player
+
+        catalog = load_motion_catalog(APPROVED_DATASET)
+        first_motion = load_replay_motion(
+            APPROVED_DATASET / "manifest.json", sequence=catalog[0].name
+        )
+        second_motion = load_replay_motion(
+            APPROVED_DATASET / "manifest.json", sequence=catalog[1].name
+        )
+        invalid_joint_pos = second_motion.joint_pos.copy()
+        invalid_joint_pos[0, 0] = np.nan
+        invalid_second_motion = replace(second_motion, joint_pos=invalid_joint_pos)
+        with (
+            mock.patch.object(
+                player,
+                "_load_motion",
+                side_effect=[first_motion, invalid_second_motion],
+            ) as load_motion,
+            mock.patch.object(mujoco.viewer, "launch_passive") as launch_passive,
+        ):
+            with redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as error:
+                    player.main(
+                        [
+                            "--dataset",
+                            str(APPROVED_DATASET),
+                            "--model",
+                            str(APPROVED_MODEL),
+                            "--all",
+                            "--no-realtime",
+                        ]
+                    )
+
+        self.assertEqual(error.exception.code, 2)
+        self.assertGreaterEqual(load_motion.call_count, 2)
+        launch_passive.assert_not_called()
 
     def test_headless_all_stops_at_max_frames(self) -> None:
         if not APPROVED_MODEL.is_file():

@@ -12,6 +12,8 @@ import threading
 import time
 from typing import Iterator, Sequence
 
+import numpy as np
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -35,6 +37,7 @@ KEY_SPACE = 32
 KEY_ESCAPE = 256
 KEY_RIGHT = 262
 KEY_LEFT = 263
+LIST_MODE_ALLOWED_OPTIONS = {"--dataset", "--help", "-h", "--list"}
 
 
 def _positive_float(value: str) -> float:
@@ -100,6 +103,17 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _list_mode_conflicts(arguments: Sequence[str]) -> list[str]:
+    conflicts: list[str] = []
+    for argument in arguments:
+        if not argument.startswith("--"):
+            continue
+        option = argument.split("=", 1)[0]
+        if option not in LIST_MODE_ALLOWED_OPTIONS and option not in conflicts:
+            conflicts.append(option)
+    return conflicts
+
+
 @dataclass
 class PlaybackControls:
     """Thread-safe requests populated by the passive viewer keyboard callback."""
@@ -150,6 +164,13 @@ class PlaybackControls:
             return self.stopped
 
 
+@dataclass(frozen=True)
+class PreparedMotion:
+    entry: MotionEntry
+    motion: ReplayMotion
+    start_frame: int
+
+
 def _print_entry(entry: MotionEntry) -> None:
     print(
         f"{entry.index:2d} style={entry.style} frames={entry.frames} "
@@ -182,6 +203,84 @@ def _load_motion(manifest_path: Path, entry: MotionEntry) -> ReplayMotion:
             f"{motion.joint_pos.shape[0]}"
         )
     return motion
+
+
+def _validate_motion_for_playback(entry: MotionEntry, motion: ReplayMotion) -> None:
+    frame_count = entry.frames
+    joint_count = len(AMP_JOINT_ORDER)
+    expected_shapes = {
+        "amp_state": (frame_count, 31),
+        "amp_transition": (frame_count - 1, 62),
+        "time_s": (frame_count,),
+        "joint_pos": (frame_count, joint_count),
+        "joint_vel": (frame_count, joint_count),
+        "root_pos": (frame_count, 3),
+        "root_quat_xyzw": (frame_count, 4),
+        "base_lin_vel": (frame_count, 3),
+        "base_ang_vel": (frame_count, 3),
+        "base_height": (frame_count,),
+        "foot_pos_body": (frame_count, 4, 3),
+        "foot_vel_body": (frame_count, 4, 3),
+        "foot_contact": (frame_count, 4),
+        "command_b": (frame_count, 3),
+        "torque": (frame_count, joint_count),
+    }
+    if motion.name != entry.name or motion.style != entry.style:
+        raise ValueError(
+            f"motion metadata mismatch for {entry.name!r}: "
+            f"loaded name={motion.name!r}, style={motion.style!r}"
+        )
+    if not np.isfinite(float(motion.fps)) or float(motion.fps) <= 0.0:
+        raise ValueError(f"motion {entry.name!r} has invalid fps {motion.fps!r}")
+    for field, expected_shape in expected_shapes.items():
+        value = np.asarray(getattr(motion, field))
+        if value.shape != expected_shape:
+            raise ValueError(
+                f"motion {entry.name!r} field {field} expected {expected_shape}, got {value.shape}"
+            )
+        if not np.isfinite(value).all():
+            raise ValueError(f"motion {entry.name!r} field {field} contains non-finite values")
+    gait_name = np.asarray(motion.gait_name)
+    if gait_name.shape != (frame_count,):
+        raise ValueError(
+            f"motion {entry.name!r} field gait_name expected {(frame_count,)}, got {gait_name.shape}"
+        )
+    if not np.all(np.diff(np.asarray(motion.time_s, dtype=np.float64)) > 0.0):
+        raise ValueError(f"motion {entry.name!r} timestamps are not strictly increasing")
+    quaternion_norms = np.linalg.norm(
+        np.asarray(motion.root_quat_xyzw, dtype=np.float64), axis=1
+    )
+    if not np.allclose(quaternion_norms, 1.0, atol=1.0e-5):
+        raise ValueError(f"motion {entry.name!r} root quaternions are not normalized")
+
+
+def _prepare_motions(
+    manifest_path: Path,
+    entries: Sequence[MotionEntry],
+    start_frame: int | None,
+) -> tuple[PreparedMotion, ...]:
+    if not entries:
+        raise ValueError("no motions were selected for playback")
+    if start_frame is not None and len(entries) != 1:
+        raise ValueError("--start-frame is allowed only when exactly one motion is selected")
+    prepared: list[PreparedMotion] = []
+    for entry in entries:
+        motion = _load_motion(manifest_path, entry)
+        _validate_motion_for_playback(entry, motion)
+        motion_start_frame = int(start_frame) if start_frame is not None else 0
+        if motion_start_frame >= entry.frames:
+            raise ValueError(
+                f"--start-frame {motion_start_frame} is outside motion {entry.name!r} "
+                f"with {entry.frames} frames"
+            )
+        prepared.append(
+            PreparedMotion(
+                entry=entry,
+                motion=motion,
+                start_frame=motion_start_frame,
+            )
+        )
+    return tuple(prepared)
 
 
 def _frame_specs(motion: ReplayMotion, start_frame: int, substeps: int) -> Iterator[tuple[int, int, float]]:
@@ -220,7 +319,7 @@ def _wait_while_paused(controls: PlaybackControls, viewer_handle) -> bool:
 def _play(
     args: argparse.Namespace,
     manifest_path: Path,
-    entries: Sequence[MotionEntry],
+    prepared_motions: Sequence[PreparedMotion],
 ) -> tuple[int, int]:
     import mujoco
 
@@ -234,30 +333,27 @@ def _play(
     binding = build_mujoco_binding(mujoco, model, joint_names)
     controls = PlaybackControls()
     viewer_handle = None
-    if not args.headless:
-        from mujoco import viewer
-
-        viewer_handle = viewer.launch_passive(model, data, key_callback=controls.key_callback)
-        viewer_handle.cam.distance = 3.0
-        viewer_handle.cam.azimuth = 135.0
-        viewer_handle.cam.elevation = -20.0
-
-    sequence_position = 0
-    repeat_position = 0
-    displayed_frames = 0
-    completed_sequences = 0
-    current_entry = entries[sequence_position]
-    current_motion = _load_motion(manifest_path, current_entry)
-    start_frame = 0 if args.start_frame is None else args.start_frame
-    if start_frame >= current_motion.joint_pos.shape[0]:
-        raise ValueError(
-            f"--start-frame {start_frame} is outside motion {current_entry.name!r} "
-            f"with {current_motion.joint_pos.shape[0]} frames"
-        )
-    frame_iterator = iter(_frame_specs(current_motion, start_frame, args.substeps))
-    _print_sequence_metadata(current_entry)
-
     try:
+        if not args.headless:
+            from mujoco import viewer
+
+            viewer_handle = viewer.launch_passive(model, data, key_callback=controls.key_callback)
+            viewer_handle.cam.distance = 3.0
+            viewer_handle.cam.azimuth = 135.0
+            viewer_handle.cam.elevation = -20.0
+
+        sequence_position = 0
+        repeat_position = 0
+        displayed_frames = 0
+        completed_sequences = 0
+        current = prepared_motions[sequence_position]
+        current_entry = current.entry
+        current_motion = current.motion
+        frame_iterator = iter(
+            _frame_specs(current_motion, current.start_frame, args.substeps)
+        )
+        _print_sequence_metadata(current_entry)
+
         while not controls.is_stopped():
             if viewer_handle is not None and not viewer_handle.is_running():
                 break
@@ -267,22 +363,27 @@ def _play(
             navigation = controls.consume_navigation()
             if navigation is not None:
                 if navigation == "restart":
-                    frame_iterator = iter(_frame_specs(current_motion, start_frame, args.substeps))
+                    frame_iterator = iter(
+                        _frame_specs(current_motion, current.start_frame, args.substeps)
+                    )
                     continue
                 if navigation == "next":
-                    sequence_position = (sequence_position + 1) % len(entries)
+                    sequence_position = (sequence_position + 1) % len(prepared_motions)
                 else:
-                    sequence_position = (sequence_position - 1) % len(entries)
-                current_entry = entries[sequence_position]
-                current_motion = _load_motion(manifest_path, current_entry)
-                frame_iterator = iter(_frame_specs(current_motion, 0, args.substeps))
+                    sequence_position = (sequence_position - 1) % len(prepared_motions)
+                current = prepared_motions[sequence_position]
+                current_entry = current.entry
+                current_motion = current.motion
+                frame_iterator = iter(
+                    _frame_specs(current_motion, current.start_frame, args.substeps)
+                )
                 _print_sequence_metadata(current_entry)
                 continue
 
             try:
                 lower, upper, alpha = next(frame_iterator)
             except StopIteration:
-                is_last_in_set = sequence_position == len(entries) - 1
+                is_last_in_set = sequence_position == len(prepared_motions) - 1
                 if is_last_in_set:
                     if args.loop:
                         sequence_position = 0
@@ -295,12 +396,13 @@ def _play(
                     sequence_position += 1
                 if args.realtime and args.pause_between > 0.0:
                     time.sleep(args.pause_between)
-                current_entry = entries[sequence_position]
-                current_motion = _load_motion(manifest_path, current_entry)
+                current = prepared_motions[sequence_position]
+                current_entry = current.entry
+                current_motion = current.motion
                 frame_iterator = iter(
                     _frame_specs(
                         current_motion,
-                        start_frame if len(entries) == 1 else 0,
+                        current.start_frame,
                         args.substeps,
                     )
                 )
@@ -330,13 +432,32 @@ def _play(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if "--list" in arguments and not any(option in arguments for option in ("--help", "-h")):
+        conflicts = _list_mode_conflicts(arguments)
+        if conflicts:
+            parser.error(
+                "--list may only be combined with --dataset (or --help); "
+                f"conflicting options: {', '.join(conflicts)}"
+            )
+    args = parser.parse_args(arguments)
+    if args.list:
+        conflicts = _list_mode_conflicts(arguments)
+        if conflicts:
+            parser.error(
+                "--list may only be combined with --dataset (or --help); "
+                f"conflicting options: {', '.join(conflicts)}"
+            )
     if args.loop and args.repeat != 1:
         parser.error("--loop cannot be combined with --repeat values other than 1")
 
     try:
         manifest_path = resolve_manifest_path(args.dataset)
         catalog = load_motion_catalog(manifest_path)
+        if args.list:
+            for entry in catalog:
+                _print_entry(entry)
+            return 0
         entries = select_motion_entries(
             catalog,
             index=args.index,
@@ -346,13 +467,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         if args.start_frame is not None and len(entries) != 1:
             parser.error("--start-frame is allowed only when exactly one motion is selected")
-        if args.list:
-            for entry in catalog:
-                _print_entry(entry)
-            return 0
         if args.model is None:
             parser.error("--model is required for playback unless --list is used")
-        displayed_frames, completed_sequences = _play(args, manifest_path, entries)
+        prepared_motions = _prepare_motions(
+            manifest_path,
+            entries,
+            args.start_frame,
+        )
+        displayed_frames, completed_sequences = _play(
+            args,
+            manifest_path,
+            prepared_motions,
+        )
     except (FileNotFoundError, OSError, ValueError, RuntimeError) as exc:
         parser.error(str(exc))
     print(
