@@ -51,19 +51,28 @@ def resolve_manifest_path(dataset: str | Path) -> Path:
     return path
 
 
-def _manifest_integer(payload: dict[str, Any], field: str) -> int:
-    raw_value = payload.get(field)
-    try:
-        value = int(raw_value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"manifest field {field!r} must be an integer, got {raw_value!r}"
-        ) from exc
-    if isinstance(raw_value, bool) or not isinstance(raw_value, int):
-        raise ValueError(
-            f"manifest field {field!r} must be an integer, got {raw_value!r}"
-        )
-    return value
+def _strict_integer(value: Any, *, context: str) -> int:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{context} must be an integer, got {value!r}")
+    return int(value)
+
+
+def _strict_real(value: Any, *, context: str) -> float:
+    if isinstance(value, (bool, np.bool_)) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
+        raise ValueError(f"{context} must be a number, got {value!r}")
+    converted = float(value)
+    if not np.isfinite(converted):
+        raise ValueError(f"{context} must be finite, got {value!r}")
+    return converted
+
+
+def _manifest_integer(payload: dict[str, Any], field: str, manifest_path: Path) -> int:
+    return _strict_integer(
+        payload.get(field),
+        context=f"manifest {manifest_path} field {field!r}",
+    )
 
 
 def load_motion_catalog(dataset: str | Path) -> list[MotionEntry]:
@@ -77,55 +86,76 @@ def load_motion_catalog(dataset: str | Path) -> list[MotionEntry]:
         raise ValueError(f"manifest must contain a JSON object: {manifest_path}")
     if payload.get("schema") != "gogo_a1_pace_amp/v3":
         raise ValueError(
-            "unsupported replay manifest schema: "
+            f"manifest {manifest_path} has unsupported replay schema: "
             f"{payload.get('schema')!r}; expected 'gogo_a1_pace_amp/v3'"
         )
-    amp_state_dim = _manifest_integer(payload, "amp_state_dim")
-    amp_transition_dim = _manifest_integer(payload, "amp_transition_dim")
+    fps_context = f"manifest {manifest_path} field 'fps'"
+    fps = _strict_real(payload.get("fps"), context=fps_context)
+    if fps <= 0.0:
+        raise ValueError(f"{fps_context} must be positive, got {fps!r}")
+    joint_order = payload.get("joint_order")
+    joint_order_context = f"manifest {manifest_path} field 'joint_order'"
+    if (
+        not isinstance(joint_order, list)
+        or not joint_order
+        or any(not isinstance(name, str) or not name for name in joint_order)
+        or len(set(joint_order)) != len(joint_order)
+    ):
+        raise ValueError(
+            f"{joint_order_context} must be a non-empty list of unique non-empty strings"
+        )
+    amp_state_dim = _manifest_integer(payload, "amp_state_dim", manifest_path)
+    amp_transition_dim = _manifest_integer(payload, "amp_transition_dim", manifest_path)
     if amp_state_dim != 31:
         raise ValueError(
-            f"manifest field 'amp_state_dim' must equal 31, got {amp_state_dim}"
+            f"manifest {manifest_path} field 'amp_state_dim' must equal 31, "
+            f"got {amp_state_dim}"
         )
     if amp_transition_dim != 62:
         raise ValueError(
-            f"manifest field 'amp_transition_dim' must equal 62, got {amp_transition_dim}"
+            f"manifest {manifest_path} field 'amp_transition_dim' must equal 62, "
+            f"got {amp_transition_dim}"
         )
     records = payload.get("motions")
     if not isinstance(records, list) or not records:
-        raise ValueError("replay manifest contains no motions")
+        raise ValueError(
+            f"manifest {manifest_path} field 'motions' must be a non-empty list"
+        )
     if "num_sequences" in payload:
-        num_sequences = _manifest_integer(payload, "num_sequences")
+        num_sequences = _manifest_integer(payload, "num_sequences", manifest_path)
         if num_sequences != len(records):
             raise ValueError(
-                f"manifest field 'num_sequences' is {num_sequences}, "
+                f"manifest {manifest_path} field 'num_sequences' is {num_sequences}, "
                 f"but the manifest contains {len(records)} motions"
             )
 
     catalog: list[MotionEntry] = []
     names: set[str] = set()
     for one_based_index, record in enumerate(records, start=1):
+        record_context = f"manifest {manifest_path} motion {one_based_index}"
         if not isinstance(record, dict):
-            raise ValueError(f"manifest motion {one_based_index} must be an object")
+            raise ValueError(f"{record_context} must be an object")
         name = record.get("name")
         style = record.get("style")
         output = record.get("output")
         if not isinstance(name, str) or not name:
-            raise ValueError(f"manifest motion {one_based_index} has an invalid name")
+            raise ValueError(f"{record_context} field 'name' must be a non-empty string")
         if name in names:
-            raise ValueError(f"manifest contains duplicate motion name {name!r}")
+            raise ValueError(f"manifest {manifest_path} contains duplicate motion name {name!r}")
         if not isinstance(style, str) or not style:
-            raise ValueError(f"manifest motion {name!r} has an invalid style")
+            raise ValueError(f"{record_context} field 'style' must be a non-empty string")
         if not isinstance(output, str) or not output:
-            raise ValueError(f"manifest motion {name!r} has an invalid output")
-        try:
-            frames = int(record["frames"])
-            duration_s = float(record["duration_s"])
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError(f"manifest motion {name!r} has invalid frames/duration_s") from exc
-        if isinstance(record.get("frames"), bool) or frames <= 0:
-            raise ValueError(f"manifest motion {name!r} must have positive frames")
-        if not np.isfinite(duration_s) or duration_s < 0.0:
-            raise ValueError(f"manifest motion {name!r} must have finite non-negative duration_s")
+            raise ValueError(f"{record_context} field 'output' must be a non-empty string")
+        frames_context = f"{record_context} field 'frames'"
+        frames = _strict_integer(record.get("frames"), context=frames_context)
+        if frames <= 0:
+            raise ValueError(f"{frames_context} must be positive, got {frames!r}")
+        duration_context = f"{record_context} field 'duration_s'"
+        duration_s = _strict_real(record.get("duration_s"), context=duration_context)
+        if duration_s < 0.0:
+            raise ValueError(
+                f"{duration_context} must be non-negative, got {duration_s!r}"
+            )
         names.add(name)
         catalog.append(
             MotionEntry(
@@ -162,9 +192,14 @@ def select_motion_entries(
     if active == 0:
         return [entries[0]]
     if index is not None:
-        if isinstance(index, bool) or index < 1 or index > len(entries):
-            raise ValueError(f"index must be between 1 and {len(entries)}, got {index!r}")
-        return [entries[index - 1]]
+        if isinstance(index, (bool, np.bool_)) or not isinstance(index, (int, np.integer)):
+            raise TypeError(f"index must be an integer, got {index!r}")
+        selected_index = int(index)
+        if selected_index < 1 or selected_index > len(entries):
+            raise ValueError(
+                f"index must be between 1 and {len(entries)}, got {selected_index!r}"
+            )
+        return [entries[selected_index - 1]]
     if play_all:
         return entries
     if style is not None:

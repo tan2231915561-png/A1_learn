@@ -299,13 +299,23 @@ selected manifest. Treat a changed manifest as a new AMP data configuration.
 
 ## Verification Record
 
-Verified on 2026-09-09:
+The approved `a1_pace_mpc_v3_actual_merged_state_transitions_20260912`
+dataset was reverified on 2026-10-07:
+
+- The ordered catalog contains all 46 motion sequences, 11,387 frames, and
+  11,341 transitions.
+- Full MuJoCo headless replay completed all 46 sequences and displayed exactly
+  11,387 frames without advancing dynamics.
+- Catalog, replay-loader, interpolation, binding, and CLI regression tests
+  passed with 31D AMP states, 62D transitions, and all 11 styles.
+
+Historical collection and predecessor-dataset verification from 2026-09-09:
 
 - Clean A1 ROS/Gazebo lockstep collection: 1,615 raw frames at 49.1 Hz.
 - All raw `actual_state_valid` values equal to 1.
 - Base height and attitude remained finite and stable.
 - New partial conversion audit passed.
-- Full merged replay audit passed for all 46 motions.
+- The predecessor merged replay audit passed for all 41 motions.
 - AMP loader loaded 31D states, 62D transitions, all 11 styles, and 9,159
   transitions.
 - IsaacLab AMP system smoke passed reset and rollout on CUDA.

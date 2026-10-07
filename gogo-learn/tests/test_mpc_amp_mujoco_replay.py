@@ -155,6 +155,50 @@ class CatalogSelectionTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, field):
                     load_motion_catalog(manifest)
 
+    def test_catalog_reports_required_fields_with_manifest_context(self) -> None:
+        for field in ("fps", "joint_order"):
+            with self.subTest(scope="manifest", field=field), tempfile.TemporaryDirectory() as directory:
+                manifest = _write_catalog(Path(directory))
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+                payload.pop(field)
+                manifest.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, field) as error:
+                    load_motion_catalog(manifest)
+                self.assertIn(str(manifest.resolve()), str(error.exception))
+
+        for field in ("name", "style", "output", "frames", "duration_s"):
+            with self.subTest(scope="record", field=field), tempfile.TemporaryDirectory() as directory:
+                manifest = _write_catalog(Path(directory))
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+                payload["motions"][0].pop(field)
+                manifest.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, field) as error:
+                    load_motion_catalog(manifest)
+                self.assertIn(str(manifest.resolve()), str(error.exception))
+
+    def test_catalog_rejects_invalid_manifest_and_record_numeric_types(self) -> None:
+        cases = [
+            ("manifest", "fps", "50"),
+            ("manifest", "fps", True),
+            ("manifest", "fps", 0.0),
+            ("record", "frames", 338.5),
+            ("record", "frames", "338"),
+            ("record", "frames", True),
+            ("record", "duration_s", "6.88"),
+            ("record", "duration_s", True),
+        ]
+        for scope, field, value in cases:
+            with self.subTest(scope=scope, field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                manifest = _write_catalog(Path(directory))
+                payload = json.loads(manifest.read_text(encoding="utf-8"))
+                if scope == "manifest":
+                    payload[field] = value
+                else:
+                    payload["motions"][0][field] = value
+                manifest.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, field):
+                    load_motion_catalog(manifest)
+
     def test_temporary_manifest_and_npz_load_through_existing_replay_loader(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -226,6 +270,18 @@ class CatalogSelectionTest(unittest.TestCase):
             select_motion_entries(catalog, style="missing")
         with self.assertRaisesRegex(ValueError, "exactly one"):
             select_motion_entries(catalog, index=1, style="walk")
+
+    def test_index_selector_requires_an_integer_type(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = load_motion_catalog(_write_catalog(Path(directory)))
+
+        for invalid in (True, 1.0, "1", np.float64(1.0)):
+            with self.subTest(index=invalid), self.assertRaisesRegex(
+                TypeError, "index must be an integer"
+            ):
+                select_motion_entries(catalog, index=invalid)
+        self.assertEqual(select_motion_entries(catalog, index=1)[0], catalog[0])
+        self.assertEqual(select_motion_entries(catalog, index=np.int64(2))[0], catalog[1])
 
 
 class TransformAndInterpolationTest(unittest.TestCase):
@@ -449,6 +505,29 @@ class PlayerCliTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("amp_state_dim", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+    def test_missing_fps_is_argparse_error_in_list_and_playback_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory) / "manifest.json"
+            payload = json.loads(
+                (APPROVED_DATASET / "manifest.json").read_text(encoding="utf-8")
+            )
+            payload.pop("fps")
+            for record in payload["motions"]:
+                record["output"] = str(APPROVED_DATASET / record["output"])
+            manifest.write_text(json.dumps(payload), encoding="utf-8")
+
+            modes = [
+                ("--list",),
+                ("--model", "unused.xml", "--index", "1", "--headless", "--no-realtime"),
+            ]
+            for mode in modes:
+                with self.subTest(mode=mode):
+                    result = self._run_player("--dataset", str(manifest), *mode)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("fps", result.stderr)
+                    self.assertIn(str(manifest.resolve()), result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
 
     def test_list_rejects_explicit_selectors_and_playback_options(self) -> None:
         conflicts = [
