@@ -27,8 +27,14 @@ if (-not $Checkpoint) {
 }
 if (-not (Test-Path -LiteralPath $Checkpoint -PathType Leaf)) { throw "Checkpoint not found: $Checkpoint" }
 if ($Iterations -le 0 -or $NumEnvs -le 0) { throw 'Iterations and NumEnvs must be positive' }
-if ([double]::IsNaN($TaskWeight) -or [double]::IsInfinity($TaskWeight) -or $TaskWeight -le 0 -or $TaskWeight -ge 1) {
-    throw 'TaskWeight must be finite and strictly between zero and one'
+if ([double]::IsNaN($TaskWeight) -or [double]::IsInfinity($TaskWeight) -or $TaskWeight -le 0) {
+    throw 'TaskWeight must be finite and greater than zero'
+}
+if ($RewardMode -eq 'lerp' -and $TaskWeight -ge 1) {
+    throw 'TaskWeight must be strictly below one in lerp mode'
+}
+if ($RewardMode -eq 'additive' -and $TaskWeight -gt 1) {
+    throw 'TaskWeight must be no greater than one in additive mode'
 }
 $AmpBatch = [int]($NumEnvs * 24 / 4)
 $ReplayCapacity = [Math]::Max($AmpBatch, [int][Math]::Floor(1000000 * $NumEnvs / 4096))
