@@ -11,7 +11,7 @@ from tests.pace_test_app import simulation_app  # noqa: F401
 
 from gogo_learn.dreamwaq.amp_contract import AMP_STATE_DIM
 from gogo_learn.dreamwaq.amp_rsl_rl import DreamWaQAMPPPO, combine_task_and_amp_reward
-from gogo_learn.dreamwaq.amp_style import AMPDiscriminator, AMPStateNormalizer
+from gogo_learn.dreamwaq.amp_style import AMPDiscriminator, AMPReplayBuffer, AMPStateNormalizer
 from gogo_learn.dreamwaq.amp_rsl_rl import terrain_amp_weight
 
 
@@ -139,6 +139,63 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         self.assertIn(actor_parameter, algorithm.optimizer.state)
         self.assertTrue(all(parameter not in algorithm.optimizer.state for parameter in algorithm.amp_discriminator.parameters()))
 
+    def test_amp_rebuild_preserves_actor_and_cenet_adam_moments(self) -> None:
+        algorithm = DreamWaQAMPPPO.__new__(DreamWaQAMPPPO)
+        actor = torch.nn.Parameter(torch.tensor(1.0))
+        cenet = torch.nn.Parameter(torch.tensor(2.0))
+        algorithm.amp_discriminator = AMPDiscriminator(hidden_dims=(4,))
+        algorithm.amp_normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
+        algorithm.amp_normalizer.update(torch.full((4, 31), 0.3))
+        algorithm.amp_replay = AMPReplayBuffer(capacity=8, state_dim=31, device="cpu")
+        algorithm.amp_replay.insert(torch.zeros(4, 31), torch.ones(4, 31), torch.zeros(4, dtype=torch.long))
+        algorithm.optimizer = torch.optim.Adam([actor, *algorithm.amp_discriminator.parameters()])
+        algorithm.cenet_optimizer = torch.optim.Adam([cenet])
+        (actor.square() + algorithm.amp_discriminator(torch.ones(1, 62)).square().sum()).backward()
+        algorithm.optimizer.step()
+        cenet.square().backward()
+        algorithm.cenet_optimizer.step()
+        actor_moment = algorithm.optimizer.state[actor]["exp_avg"].clone()
+        cenet_moment = algorithm.cenet_optimizer.state[cenet]["exp_avg"].clone()
+        discriminator_weights = algorithm.amp_discriminator.net[0].weight.detach().clone()
+        algorithm.amp_update_count = 123
+
+        algorithm.reset_amp_training_state()
+
+        torch.testing.assert_close(algorithm.optimizer.state[actor]["exp_avg"], actor_moment, rtol=0, atol=0)
+        torch.testing.assert_close(algorithm.cenet_optimizer.state[cenet]["exp_avg"], cenet_moment, rtol=0, atol=0)
+        assert actor.item() != 1.0 and cenet.item() != 2.0
+        assert not torch.equal(discriminator_weights, algorithm.amp_discriminator.net[0].weight)
+        assert all(p not in algorithm.optimizer.state for p in algorithm.amp_discriminator.parameters())
+        assert len(algorithm.amp_replay) == 0 and algorithm.amp_update_count == 0
+        assert torch.count_nonzero(algorithm.amp_normalizer.mean) == 0
+        torch.testing.assert_close(algorithm.amp_normalizer.var, torch.ones(31, dtype=torch.float64))
+
+    def test_rollout_metrics_report_weighted_rewards_and_motion_errors(self) -> None:
+        algorithm = DreamWaQAMPPPO.__new__(DreamWaQAMPPPO)
+        algorithm.amp_reward_mode = "lerp"
+        algorithm.amp_task_reward_lerp = 0.1
+        algorithm.amp_normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
+        algorithm._amp_height_target = 0.314
+        algorithm._amp_current_command = torch.tensor([[0.5, 0.0, 0.0], [0.5, 0.0, 0.0]])
+        state = torch.zeros(2, 31)
+        state[:, 30] = torch.tensor([0.314, 0.334])
+        state[:, 13] = torch.tensor([0.1, -0.1])
+        state[:, 14] = torch.tensor([0.2, -0.2])
+        task, amp = torch.tensor([0.1, 0.3]), torch.tensor([0.02, 0.04])
+        combined = 0.1 * task + 0.9 * amp
+
+        algorithm._record_amp_rollout_metrics(state, task, amp, combined)
+        metrics = algorithm._take_amp_rollout_metrics()
+
+        self.assertAlmostEqual(metrics["Metrics/AMP/task_reward_weighted_mean"], 0.02, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/style_reward_weighted_mean"], 0.027, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/final_reward_mean"], 0.047, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/policy_height_mean"], 0.324, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/height_error_rms"], 0.0141421356, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/lateral_velocity_error_rms"], 0.1, places=6)
+        self.assertAlmostEqual(metrics["Metrics/AMP/vertical_velocity_rms"], 0.2, places=6)
+        assert algorithm._amp_rollout_moments is None
+
     def test_joint_update_moves_discriminator_and_cenet_in_separate_domains(self) -> None:
         torch.manual_seed(17)
         obs = self._make_observation()
@@ -159,6 +216,14 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
             amp_batch_size=8,
             amp_gradient_penalty_coef=1.0,
         )
+        robot = SimpleNamespace(
+            joint_names=[f"{leg}_{kind}_joint" for kind in ("hip", "thigh", "calf") for leg in ("FL", "FR", "RL", "RR")],
+            data=SimpleNamespace(joint_pos_limits=torch.tensor([[[-1.0, 1.0]] * 12])),
+        )
+        algorithm.env = SimpleNamespace(unwrapped=SimpleNamespace(
+            scene={"robot": robot},
+            action_manager=SimpleNamespace(get_term=lambda name: SimpleNamespace(_joint_ids=slice(None))),
+        ))
         algorithm.init_storage("rl", 4, 2, obs, [12])
         current = obs
         with torch.inference_mode():
@@ -231,6 +296,9 @@ class AmpReferenceAlgorithmTest(unittest.TestCase):
         )
         env = DreamWaQAMPEnv.__new__(DreamWaQAMPEnv)
         env.scene = {"robot": robot, "height_scanner": scanner}
+        env.cfg = SimpleNamespace(observations=SimpleNamespace(amp_state=SimpleNamespace(
+            base_height=SimpleNamespace(params={"sensor_cfg": SceneEntityCfg("height_scanner")})
+        )))
         env._amp_joint_ids = torch.arange(12)
 
         state = env.get_amp_observations()

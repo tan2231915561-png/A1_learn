@@ -10,6 +10,8 @@ import torch
 import gymnasium as gym
 
 from tests.pace_test_app import simulation_app  # noqa: F401
+from isaaclab.managers import SceneEntityCfg
+from isaaclab_ext.a1_locomotion import mdp as gogo_mdp
 
 
 class DreamWaQReferenceCfgTest(unittest.TestCase):
@@ -69,6 +71,29 @@ class DreamWaQReferenceCfgTest(unittest.TestCase):
         self.assertFalse(cfg.observations.critic.enable_corruption)
         self.assertTrue(hasattr(cfg.observations, "velocity_target"))
         self.assertIsNone(cfg.observations.velocity_target.base_lin_vel.scale)
+
+    def test_reference_base_height_uses_squared_error_at_0314_meters(self) -> None:
+        root_pos_w = torch.tensor(
+            [[0.0, 0.0, 0.314], [0.0, 0.0, 0.334], [0.0, 0.0, 0.294]],
+            dtype=torch.float32,
+        )
+        ray_hits_w = torch.zeros((3, 1, 3), dtype=torch.float32)
+        env = SimpleNamespace(
+            scene={
+                "robot": SimpleNamespace(data=SimpleNamespace(root_pos_w=root_pos_w)),
+                "height_scanner": SimpleNamespace(data=SimpleNamespace(ray_hits_w=ray_hits_w)),
+            }
+        )
+
+        penalty = gogo_mdp.reference_base_height_l1(
+            env,
+            target_height=0.314,
+            asset_cfg=SceneEntityCfg("robot"),
+            sensor_cfg=SceneEntityCfg("height_scanner"),
+        )
+
+        expected = torch.tensor([0.0, 0.0004, 0.0004], dtype=torch.float32)
+        self.assertTrue(torch.allclose(penalty, expected, atol=1.0e-7))
 
     def test_reference_runner_starts_with_deterministic_cenet_and_adaboot_velocity_guidance(self) -> None:
         from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import GogoA1PaceDreamWaQReferencePPORunnerCfg

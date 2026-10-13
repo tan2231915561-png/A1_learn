@@ -615,6 +615,34 @@ def stumble_penalty(
     return torch.any(horizontal > float(threshold_ratio) * vertical, dim=1).to(dtype=forces.dtype)
 
 
+
+def rear_hip_limit_penalty(
+    env,
+    asset_cfg: SceneEntityCfg,
+    limit: float = 0.4,
+) -> torch.Tensor:
+    """Penalize rear hip joints outside the reference +/-0.4 rad envelope."""
+    asset = env.scene[asset_cfg.name]
+    joint_pos = asset.data.joint_pos[:, asset_cfg.joint_ids]
+    return ((joint_pos > float(limit)) | (joint_pos < -float(limit))).any(dim=1).to(dtype=joint_pos.dtype)
+
+
+def reference_base_height_l1(
+    env,
+    target_height: float,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("height_scanner"),
+) -> torch.Tensor:
+    """A1 terrain-relative squared height error; retain the legacy function name.
+
+    The measurement is the root height minus the mean of finite local terrain
+    ray hits, matching the AMP state contract. The reward manager applies a
+    negative weight to this squared error. The local GO2 fork uses L1 instead.
+    """
+    measured_height = amp_base_height(env, asset_cfg=asset_cfg, sensor_cfg=sensor_cfg).squeeze(-1)
+    return torch.square(measured_height - float(target_height))
+
+
 def dreamwaq_joint_acc_l2(env, asset_cfg: SceneEntityCfg = SceneEntityCfg("robot")) -> torch.Tensor:
     """按策略步长计算 DreamWaQ 的关节加速度惩罚。"""
 
@@ -1592,20 +1620,29 @@ def terrain_levels_vel_public_init_guard(
     if getattr(terrain, "terrain_origins", None) is None:
         return torch.zeros((), device=env.device)
 
+    terminated = getattr(env, "reset_terminated", None)
+    timed_out = getattr(env, "reset_time_outs", None)
+    # Explicit pre-step resets have no episode outcome; resume resets may retain stale flags.
+    if terminated is None or timed_out is None:
+        return torch.mean(terrain.terrain_levels.float())
+    terminated = terminated[env_ids].to(torch.bool)
+    timed_out = timed_out[env_ids].to(torch.bool)
+    episode_lengths = getattr(env, "episode_length_buf", None)
+    active_episode = (episode_lengths[env_ids] > 0) if episode_lengths is not None else torch.ones_like(terminated)
+
     asset = env.scene[asset_cfg.name]
     command = env.command_manager.get_command("base_velocity")
     distance = torch.norm(asset.data.root_pos_w[env_ids, :2] - env.scene.env_origins[env_ids, :2], dim=1)
     command_speed = torch.norm(command[env_ids, :2], dim=1)
     translating = command_speed >= 0.05
-    terminated = env.reset_terminated[env_ids].to(torch.bool)
-    timed_out = env.reset_time_outs[env_ids].to(torch.bool)
     move_up = (
-        timed_out
+        active_episode
+        & timed_out
         & ~terminated
         & translating
         & (distance > terrain.cfg.terrain_generator.size[0] / 2)
     )
-    move_down = terminated
+    move_down = active_episode & terminated
     terrain.update_env_origins(env_ids, move_up, move_down)
     return torch.mean(terrain.terrain_levels.float())
 
@@ -1628,7 +1665,10 @@ def amp_style_ids_from_commands(commands: torch.Tensor) -> torch.Tensor:
     style[(torch.abs(x) < 0.12) & (y <= -0.08) & (torch.abs(yaw) < 0.15)] = 7
     style[(yaw >= 0.15) & (planar < 0.12)] = 8
     style[(yaw <= -0.15) & (planar < 0.12)] = 9
-    mixed = (planar >= 0.12) & (torch.abs(yaw) >= 0.15)
+    mixed = (planar >= 0.12) & (
+        (torch.abs(yaw) >= 0.15)
+        | ((torch.abs(x) >= 0.12) & (torch.abs(y) >= 0.08))
+    )
     style[mixed & ((y > 0.0) | (yaw > 0.0))] = 10
     style[mixed & ((y < 0.0) | (yaw < 0.0))] = 11
     return style
@@ -1664,9 +1704,13 @@ def amp_style_id(env, command_name: str = "base_velocity") -> torch.Tensor:
 def amp_flat_terrain_mask(env) -> torch.Tensor:
     """Identify explicit flat generator columns; unknown terrain layouts are gated off."""
     terrain = env.scene.terrain
+    if terrain.cfg.terrain_type == "plane":
+        return torch.ones(env.num_envs, dtype=torch.bool, device=env.device)
     terrain_types = getattr(terrain, "terrain_types", None)
     generator = getattr(terrain.cfg, "terrain_generator", None)
     if terrain_types is None or generator is None or "flat" not in generator.sub_terrains:
+        return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
+    if not generator.curriculum:
         return torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
     names = list(generator.sub_terrains)
     proportions = [float(generator.sub_terrains[name].proportion) for name in names]
@@ -1680,7 +1724,7 @@ def amp_flat_terrain_mask(env) -> torch.Tensor:
     flat_columns = []
     for column in range(int(generator.num_cols)):
         choice = column / float(generator.num_cols) + 0.001
-        type_index = next((index for index, upper in enumerate(cumulative) if choice <= upper), len(cumulative) - 1)
+        type_index = next((index for index, upper in enumerate(cumulative) if choice < upper), len(cumulative) - 1)
         if type_index == flat_index:
             flat_columns.append(column)
     if not flat_columns:
@@ -1926,6 +1970,13 @@ def paper_scheduled_foot_touchdown_velocity(
     return torch.sum(speed * first_contact, dim=1) * schedule
 
 
+def non_foot_contact_count(env, threshold: float, sensor_cfg: SceneEntityCfg) -> torch.Tensor:
+    """Count contacting bodies over the complete retained policy-step window."""
+    forces = env.scene.sensors[sensor_cfg.name].data.net_forces_w_history[:, :, sensor_cfg.body_ids, :]
+    contacts = torch.linalg.vector_norm(forces, dim=-1).amax(dim=1) > float(threshold)
+    return contacts.float().sum(dim=1)
+
+
 def paper_collision_indicator(
     env,
     threshold: float,
@@ -1988,16 +2039,13 @@ def finite_base_height_l2(
 ) -> torch.Tensor:
     """Penalize terrain-relative base height while ignoring invalid ray hits."""
 
-    asset = env.scene[asset_cfg.name]
     sensor = env.scene[sensor_cfg.name]
     terrain_heights = sensor.data.ray_hits_w[..., 2]
-    finite_mask = torch.isfinite(terrain_heights)
-    finite_counts = finite_mask.sum(dim=1)
-    terrain_height_sum = torch.where(finite_mask, terrain_heights, 0.0).sum(dim=1)
-    terrain_height_mean = terrain_height_sum / finite_counts.clamp_min(1)
-    height_error = asset.data.root_pos_w[:, 2] - (terrain_height_mean + float(target_height))
+    valid_height = torch.isfinite(terrain_heights).any(dim=-1)
+    measured_height = amp_base_height(env, asset_cfg=asset_cfg, sensor_cfg=sensor_cfg).squeeze(-1)
+    height_error = measured_height - float(target_height)
     penalty = torch.square(height_error)
-    return torch.where(finite_counts > 0, penalty, torch.zeros_like(penalty))
+    return torch.where(valid_height, penalty, torch.zeros_like(penalty))
 
 
 def amp_base_height(

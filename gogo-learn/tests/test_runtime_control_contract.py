@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import os
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 class RuntimeControlContractTest(unittest.TestCase):
@@ -65,6 +68,55 @@ class RuntimeControlContractTest(unittest.TestCase):
             self.assertEqual(cfg.algorithm.amp_reward_mode, "additive")
         finally:
             os.environ.pop("GOGO_AMP_REWARD_MODE", None)
+
+    def test_additive_override_does_not_report_an_active_lerp_mix(self) -> None:
+        from training.isaaclab_train import _gogo_apply_amp_diagnostic_overrides
+
+        cfg = SimpleNamespace(algorithm=SimpleNamespace(amp_reward_mode="additive", amp_task_reward_lerp=0.5))
+        output = io.StringIO()
+        with patch.dict(os.environ, {"GOGO_AMP_TASK_REWARD_LERP": "0.9"}, clear=True), redirect_stdout(output):
+            _gogo_apply_amp_diagnostic_overrides(cfg)
+        self.assertEqual(cfg.algorithm.amp_task_reward_lerp, 0.9)
+        self.assertNotIn("AMP reward mix override", output.getvalue())
+        self.assertIn("inactive in additive mode", output.getvalue())
+
+    def test_velocity_range_overrides_bound_actual_categorical_samples(self) -> None:
+        import torch
+        from isaaclab_ext.a1_locomotion.velocity_command_sampling import sample_velocity_categories
+        from training.isaaclab_train import _gogo_apply_terrain_and_command_overrides
+
+        command = SimpleNamespace(
+            ranges=SimpleNamespace(lin_vel_x=(-1.0, 2.0), lin_vel_y=(-0.3, 0.3), ang_vel_z=(-1.5, 1.5)),
+            min_abs_x=0.10, min_abs_y=0.08, min_abs_yaw=0.12,
+        )
+        cfg = SimpleNamespace(commands=SimpleNamespace(base_velocity=command))
+        with patch.dict(os.environ, {
+            "GOGO_COMMAND_RANGE_X": "-0.6,0.8",
+            "GOGO_COMMAND_RANGE_Y": "-0.3,0.3",
+            "GOGO_COMMAND_RANGE_YAW": "-1.1,1.1",
+        }, clear=True):
+            _gogo_apply_terrain_and_command_overrides(cfg)
+        self.assertEqual(command.ranges.lin_vel_x, (-0.6, 0.8))
+        self.assertEqual(command.ranges.lin_vel_y, (-0.3, 0.3))
+        self.assertEqual(command.ranges.ang_vel_z, (-1.1, 1.1))
+        sampled, _ = sample_velocity_categories(
+            20000, device="cpu", lin_vel_x=command.ranges.lin_vel_x,
+            lin_vel_y=command.ranges.lin_vel_y, ang_vel_z=command.ranges.ang_vel_z,
+            min_abs_x=command.min_abs_x, min_abs_y=command.min_abs_y, min_abs_yaw=command.min_abs_yaw,
+        )
+        self.assertTrue(torch.all(sampled >= torch.tensor([-0.6, -0.3, -1.1])))
+        self.assertTrue(torch.all(sampled <= torch.tensor([0.8, 0.3, 1.1])))
+
+    def test_velocity_range_override_rejects_invalid_or_unsampleable_ranges(self) -> None:
+        from training.isaaclab_train import _gogo_apply_terrain_and_command_overrides
+
+        for value in ("nan,0.8", "0.8,-0.6", "0.1,0.8", "-0.01,0.01", "-0.6,0.8,1.0"):
+            with self.subTest(value=value):
+                command = SimpleNamespace(ranges=SimpleNamespace(lin_vel_x=(-1.0, 2.0)), min_abs_x=0.10)
+                cfg = SimpleNamespace(commands=SimpleNamespace(base_velocity=command))
+                with patch.dict(os.environ, {"GOGO_COMMAND_RANGE_X": value}, clear=True):
+                    with self.assertRaises(ValueError):
+                        _gogo_apply_terrain_and_command_overrides(cfg)
 
     def test_terrain_and_fixed_command_overrides_are_applied_together(self) -> None:
         from training.isaaclab_train import _gogo_apply_terrain_and_command_overrides

@@ -31,7 +31,7 @@ from gogo_learn.dreamwaq.mpc_amp_mujoco import (
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-APPROVED_DATASET = REPO_ROOT / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912"
+APPROVED_DATASET = REPO_ROOT / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343"
 APPROVED_MODEL = Path(
     r"D:\A1_DreamWaq\My_unitree_go2_gym\third_party\mujoco_mpc\build\_deps\menagerie-src\unitree_a1\scene.xml"
 )
@@ -228,11 +228,11 @@ class CatalogSelectionTest(unittest.TestCase):
         self.assertEqual(motion.joint_pos.shape, (2, 12))
         self.assertEqual(motion.gait_name.tolist(), ["test", "test"])
 
-    def test_approved_all_selector_preserves_all_46_manifest_entries(self) -> None:
+    def test_approved_all_selector_preserves_all_manifest_entries(self) -> None:
         catalog = load_motion_catalog(APPROVED_DATASET)
         selected = select_motion_entries(catalog, play_all=True)
-        self.assertEqual(len(catalog), 46)
-        self.assertEqual([entry.index for entry in selected], list(range(1, 47)))
+        self.assertEqual(len(catalog), 10)
+        self.assertEqual([entry.index for entry in selected], list(range(1, 11)))
         self.assertEqual([entry.name for entry in selected], [entry.name for entry in catalog])
 
     def test_selectors_preserve_order_and_exact_names_take_precedence(self) -> None:
@@ -367,7 +367,9 @@ class RealMujocoReplayTest(unittest.TestCase):
         if self.mujoco is None:
             self.skipTest("MuJoCo or the checked local A1 model is unavailable")
 
-        motion = load_replay_motion(APPROVED_DATASET / "manifest.json", sequence="first")
+        motion = load_replay_motion(
+            APPROVED_DATASET / "manifest.json", sequence="a1_mpc_backward_000"
+        )
         model = self.mujoco.MjModel.from_xml_path(str(APPROVED_MODEL))
         data = self.mujoco.MjData(model)
         binding = build_mujoco_binding(self.mujoco, model, JOINT_NAMES)
@@ -394,7 +396,9 @@ class RealMujocoReplayTest(unittest.TestCase):
         if self.mujoco is None:
             self.skipTest("MuJoCo or the checked local A1 model is unavailable")
 
-        motion = load_replay_motion(APPROVED_DATASET / "manifest.json", sequence="first")
+        motion = load_replay_motion(
+            APPROVED_DATASET / "manifest.json", sequence="a1_mpc_backward_000"
+        )
         model = self.mujoco.MjModel.from_xml_path(str(APPROVED_MODEL))
         data = self.mujoco.MjData(model)
         binding = build_mujoco_binding(self.mujoco, model, JOINT_NAMES)
@@ -489,8 +493,8 @@ class PlayerCliTest(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("1", result.stdout)
-        self.assertIn("46", result.stdout)
-        self.assertIn("transition_forward_to_backward", result.stdout)
+        self.assertIn("10", result.stdout)
+        self.assertIn("a1_mpc_forward_000", result.stdout)
         self.assertNotIn("mujoco", result.stderr.lower())
 
     def test_malformed_manifest_is_argparse_error_without_traceback(self) -> None:
@@ -597,7 +601,7 @@ class PlayerCliTest(unittest.TestCase):
                             "--index",
                             "1",
                             "--start-frame",
-                            "338",
+                            "280",
                         ]
                     )
 
@@ -651,6 +655,10 @@ class PlayerCliTest(unittest.TestCase):
     def test_headless_all_stops_at_max_frames(self) -> None:
         if not APPROVED_MODEL.is_file():
             self.skipTest("checked local A1 model is unavailable")
+        try:
+            import mujoco  # noqa: F401
+        except ImportError:
+            self.skipTest("MuJoCo Python package is unavailable")
         result = self._run_player(
             "--dataset",
             str(APPROVED_DATASET),
@@ -668,6 +676,10 @@ class PlayerCliTest(unittest.TestCase):
     def test_index_headless_replays_bounded_frames(self) -> None:
         if not APPROVED_MODEL.is_file():
             self.skipTest("checked local A1 model is unavailable")
+        try:
+            import mujoco  # noqa: F401
+        except ImportError:
+            self.skipTest("MuJoCo Python package is unavailable")
         result = self._run_player(
             "--dataset",
             str(APPROVED_DATASET),

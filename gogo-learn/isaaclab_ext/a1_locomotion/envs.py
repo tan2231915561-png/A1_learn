@@ -74,6 +74,9 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
             )
         self._amp_expert_reset_count = 0
         self._amp_generic_reset_count = 0
+        self._amp_expert_reset_fallback_count = 0
+        self._amp_flat_reset_count = 0
+        self._amp_nonflat_reset_count = 0
         self._amp_expert_reset_frames: dict[int, list[dict[str, torch.Tensor]]] | None = None
         if self._amp_expert_reset_enabled:
             manifest = str(getattr(self.cfg, "amp_expert_manifest_path", ""))
@@ -89,7 +92,7 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
     def _load_flat_expert_reset_frames(self, manifest_path: str) -> dict[int, list[dict[str, torch.Tensor]]]:
         if not manifest_path:
             raise ValueError("flat AMP expert init requires amp_expert_manifest_path")
-        from gogo_learn.dreamwaq.amp_style import STYLE_TO_ID
+        from gogo_learn.dreamwaq.amp_style import STYLE_TO_ID, _expert_frame_mask, _motion_state
         manifest_file = Path(manifest_path).expanduser().resolve()
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
         frames_by_style: dict[int, list[dict[str, torch.Tensor]]] = {}
@@ -101,7 +104,10 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
                 required = ("joint_pos","joint_vel","root_pos","root_quat_xyzw","base_lin_vel","base_ang_vel","foot_pos_body","foot_contact")
                 if any(k not in data for k in required):
                     continue
+                valid_frames = _expert_frame_mask(_motion_state(data))
                 for i in range(int(data["joint_pos"].shape[0])):
+                    if not valid_frames[i]:
+                        continue
                     frame = ExpertResetFrame(
                         joint_pos=data["joint_pos"][i], joint_vel=data["joint_vel"][i],
                         root_pos=data["root_pos"][i], root_quat_xyzw=data["root_quat_xyzw"][i],
@@ -130,15 +136,22 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
     def _apply_flat_expert_reset(self, env_ids: torch.Tensor) -> None:
         if not self._amp_expert_reset_enabled or self._amp_expert_reset_frames is None or env_ids.numel() == 0:
             return
-        expert_env_ids = sample_expert_reset_env_ids(env_ids, self._amp_expert_reset_probability)
-        self._amp_expert_reset_count += int(expert_env_ids.numel())
+        from isaaclab_ext.a1_locomotion.mdp import amp_flat_terrain_mask
+
+        flat_env_ids = env_ids[amp_flat_terrain_mask(self)[env_ids]]
+        self._amp_flat_reset_count += int(flat_env_ids.numel())
+        self._amp_nonflat_reset_count += int(env_ids.numel() - flat_env_ids.numel())
+        expert_env_ids = sample_expert_reset_env_ids(flat_env_ids, self._amp_expert_reset_probability)
         self._amp_generic_reset_count += int(env_ids.numel() - expert_env_ids.numel())
         if expert_env_ids.numel() == 0:
             return
         try:
             command = self.command_manager.get_command("base_velocity")
-        except (KeyError, AttributeError):
-            return
+        except (KeyError, AttributeError) as exc:
+            raise RuntimeError("AMP expert reset requires a base_velocity command") from exc
+        fallback_frames = [frame for pool in self._amp_expert_reset_frames.values() for frame in pool]
+        if not fallback_frames:
+            raise ValueError("AMP expert reset has no valid expert frames")
         from isaaclab_ext.a1_locomotion.mdp import amp_style_ids_from_commands
         all_style_ids = amp_style_ids_from_commands(command.detach())
         style_ids = all_style_ids[expert_env_ids]
@@ -148,8 +161,9 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
             mask = style_ids == sid
             env_subset = expert_env_ids[mask]
             frame_pool = self._amp_expert_reset_frames.get(sid)
-            if frame_pool is None or env_subset.numel() == 0:
-                continue
+            used_fallback = not frame_pool
+            if used_fallback:
+                frame_pool = fallback_frames
             n = env_subset.numel()
             sample_ids = torch.randint(len(frame_pool), (n,), device=self.device)
             jp = torch.stack([frame_pool[i]["joint_pos"] for i in sample_ids.tolist()])
@@ -168,25 +182,20 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
             robot.write_root_pose_to_sim(torch.cat((rp, quat_wxyz), dim=-1), env_ids=env_subset)
             robot.write_root_velocity_to_sim(rvw, env_ids=env_subset)
             robot.write_joint_state_to_sim(jp, jv, joint_ids=self._amp_joint_ids, env_ids=env_subset)
+            # Restore control targets without computing actuators or advancing their delay buffers.
+            robot.set_joint_position_target(jp, joint_ids=self._amp_joint_ids, env_ids=env_subset)
+            robot.set_joint_velocity_target(torch.zeros_like(jv), joint_ids=self._amp_joint_ids, env_ids=env_subset)
+            robot.set_joint_effort_target(torch.zeros_like(jp), joint_ids=self._amp_joint_ids, env_ids=env_subset)
+            self._amp_expert_reset_count += n
+            if used_fallback:
+                self._amp_expert_reset_fallback_count += n
 
     def _base_height_relative(self) -> torch.Tensor:
-        """计算 root z 与局部地形高度均值之差，并清理无效射线。"""
-        robot = self.scene["robot"]
-        root_z = robot.data.root_pos_w[:, 2]
-        try:
-            scanner = self.scene["height_scanner"]
-        except KeyError:
-            scanner = None
-        if scanner is None or getattr(scanner.data, "ray_hits_w", None) is None:
-            return root_z
+        """Use the observation term's height estimator before automatic reset."""
+        from isaaclab_ext.a1_locomotion.mdp import amp_base_height
 
-        ray_z = scanner.data.ray_hits_w[..., 2]
-        # 射线未命中时 IsaacLab 会返回 inf；不能把它传播到 AMP 或 PPO。
-        finite = torch.isfinite(ray_z)
-        safe_z = torch.where(finite, ray_z, torch.zeros_like(ray_z))
-        count = finite.sum(dim=-1).clamp(min=1)
-        terrain_z = safe_z.sum(dim=-1) / count
-        return root_z - terrain_z
+        params = self.cfg.observations.amp_state.base_height.params
+        return amp_base_height(self, **params).squeeze(-1)
 
     def get_amp_observations(self) -> torch.Tensor:
         """返回参考顺序的 `dof_pos + v + w + dof_vel + base_height`。"""
@@ -207,10 +216,16 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         super()._reset_idx(env_ids)
         self._apply_flat_expert_reset(env_ids_tensor)
         if self._amp_expert_reset_enabled and env_ids_tensor.numel() > 0:
-            self.scene.write_data_to_sim()
+            # State setters already update PhysX. A scene write would also tick every actuator.
             self.sim.forward()
 
     def step(self, action: torch.Tensor):
+        # IsaacLab retains extras between resets; episode reports must be consumed once.
+        if "log" in self.extras:
+            self.extras["log"] = {
+                name: value for name, value in self.extras["log"].items()
+                if not name.startswith("Metrics/base_velocity/terrain/")
+            }
         self._amp_terminal_mask.zero_()
         self._amp_capture_terminal = True
         try:
@@ -222,6 +237,19 @@ class DreamWaQAMPEnv(ManagerBasedRLEnv):
         extras = dict(extras)
         extras["amp_terminal_state"] = self._amp_terminal_state.clone()
         extras["amp_terminal_mask"] = self._amp_terminal_mask.clone()
+        if self._amp_expert_reset_enabled:
+            total_resets = self._amp_expert_reset_count + self._amp_generic_reset_count
+            reset_log = dict(extras.get("log", {}))
+            reset_log.update({
+                "Metrics/AMP/expert_reset_fraction": self._amp_expert_reset_count / max(total_resets, 1),
+                "Metrics/AMP/expert_reset_count": float(self._amp_expert_reset_count),
+                "Metrics/AMP/generic_reset_count": float(self._amp_generic_reset_count),
+                "Metrics/AMP/expert_reset_fallback_count": float(self._amp_expert_reset_fallback_count),
+                "Metrics/AMP/expert_reset_flat_fraction": self._amp_expert_reset_count / max(self._amp_flat_reset_count, 1),
+                "Metrics/AMP/flat_reset_count": float(self._amp_flat_reset_count),
+                "Metrics/AMP/nonflat_generic_reset_count": float(self._amp_nonflat_reset_count),
+            })
+            extras["log"] = reset_log
         return obs, rewards, terminated, truncated, extras
 
 

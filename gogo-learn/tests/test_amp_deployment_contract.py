@@ -18,13 +18,19 @@ class AmpDeploymentContractTest(unittest.TestCase):
             source,
         )
         self.assertIn("DreamWaQActorCritic(", source)
-        self.assertIn('loaded.get("model_state_dict")', source)
+        self.assertIn('loaded_dreamwaq.get("model_state_dict")', source)
         self.assertIn("policy_nn.load_state_dict(state_dict, strict=True)", source)
         self.assertIn("policy = policy_nn.act_inference", source)
 
     def test_gui_keeps_generic_runner_fallback_without_loading_optimizer(self) -> None:
         source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")
         self.assertIn("runner.load(str(checkpoint), load_optimizer=False)", source)
+
+    def test_gui_has_a_dedicated_runner_for_amp_mlp_checkpoints(self) -> None:
+        source = (REPO_ROOT / "training/isaaclab_dreamwaq_teleop_follow.py").read_text(encoding="utf-8")
+        self.assertIn('agent_cfg.class_name == "AMPMLPOnPolicyRunner"', source)
+        self.assertIn("from gogo_learn.amp_mlp.amp_rsl_rl import AMPMLPOnPolicyRunner", source)
+        self.assertIn("runner = AMPMLPOnPolicyRunner(", source)
 
     def test_amp_style_probe_has_opt_in_discriminator_overrides(self) -> None:
         source = (REPO_ROOT / "training/isaaclab_train.py").read_text(encoding="utf-8")
@@ -179,6 +185,10 @@ class AmpDeploymentContractTest(unittest.TestCase):
         ablated = apply_amp_feature_ablation(state, "no_base_lin_vel")
         self.assertTrue(torch.all(ablated[:, 12:15] == 0.0))
         self.assertTrue(torch.all(ablated[:, :12] == 1.0))
+    def test_expert_reset_maps_diagonal_lateral_commands_to_mixed_styles(self) -> None:
+        source = (REPO_ROOT / "isaaclab_ext/a1_locomotion/mdp.py").read_text(encoding="utf-8")
+        self.assertIn("torch.abs(y) >= 0.08", source)
+
 if __name__ == "__main__":
     unittest.main()
 

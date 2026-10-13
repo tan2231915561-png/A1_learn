@@ -1,0 +1,275 @@
+{
+  "schema": "gogo_a1_pace_amp/v3",
+  "fps": 50.0,
+  "amp_state_dim": 31,
+  "amp_transition_dim": 62,
+  "amp_state_source": "actual_robot_state",
+  "amp_state_contract": "dof_pos+base_lin_vel+base_ang_vel+dof_vel+base_height",
+  "base_height_definition": "root_z_minus_flat_ground_z",
+  "joint_order": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint"
+  ],
+  "source_joint_order": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint"
+  ],
+  "source_joint_indices": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "foot_order": [
+    "FL",
+    "FR",
+    "RL",
+    "RR"
+  ],
+  "styles": {
+    "forward_slow": [],
+    "forward_medium": [],
+    "forward_fast": [
+      "a1_mpc_forward_000.npz"
+    ],
+    "backward": [
+      "a1_mpc_backward_000.npz"
+    ],
+    "lateral_left": [
+      "a1_mpc_left_000.npz"
+    ],
+    "lateral_right": [
+      "a1_mpc_right_000.npz"
+    ],
+    "turn_left": [
+      "a1_mpc_turn_left_000.npz"
+    ],
+    "turn_right": [
+      "a1_mpc_turn_right_000.npz"
+    ],
+    "mixed_left": [
+      "a1_mpc_forward_left_000.npz",
+      "a1_mpc_forward_turn_left_000.npz"
+    ],
+    "mixed_right": [
+      "a1_mpc_forward_right_000.npz",
+      "a1_mpc_forward_turn_right_000.npz"
+    ]
+  },
+  "required_styles": [
+    "backward",
+    "forward_fast",
+    "forward_medium",
+    "forward_slow",
+    "lateral_left",
+    "lateral_right",
+    "mixed_left",
+    "mixed_right",
+    "turn_left",
+    "turn_right"
+  ],
+  "motions": [
+    {
+      "name": "a1_mpc_backward_000",
+      "style": "backward",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_backward.txt",
+      "source_sha256": "87ea6539280675dbe6d97e0452f5bde306e3207c531e4ff9c793416a4abd6801",
+      "output": "a1_mpc_backward_000.npz",
+      "output_sha256": "3ed29ac7467f0f8e5e27a888f460b0b54369b78dfdd5eccee5736ef006d958cf",
+      "frames": 280,
+      "duration_s": 5.579999923706055,
+      "command_b": [
+        -0.6000000238418579,
+        0.0,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_forward_000",
+      "style": "forward_fast",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_forward.txt",
+      "source_sha256": "3657a461f41c305d67625dc63683f587727eb91865142c6fcf52fb606b1b622d",
+      "output": "a1_mpc_forward_000.npz",
+      "output_sha256": "39559ded1d90ff92a672345fb9a8acb0c8a4a375e47d3893e632010df575c276",
+      "frames": 309,
+      "duration_s": 6.159999847412109,
+      "command_b": [
+        0.800000011920929,
+        0.0,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_forward_left_000",
+      "style": "mixed_left",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_forward_left.txt",
+      "source_sha256": "46601add59b00975b3ee22bc502de05e28ee11209927b293e7e252b0e33eaa8b",
+      "output": "a1_mpc_forward_left_000.npz",
+      "output_sha256": "f12d71d7b4439024383580e5a167407bd2db35981db5df716f10fcd9d809ae95",
+      "frames": 280,
+      "duration_s": 5.579999923706055,
+      "command_b": [
+        0.6000000238418579,
+        0.30000001192092896,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_forward_right_000",
+      "style": "mixed_right",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_forward_right.txt",
+      "source_sha256": "009a94df943831078900a1d05084bf107a5a723881cc4dbd7142a8e6c1458942",
+      "output": "a1_mpc_forward_right_000.npz",
+      "output_sha256": "f398a8f346905a627b93854469784ffcd67b6f6379ebe55b9f583e552a28db2a",
+      "frames": 280,
+      "duration_s": 5.579999923706055,
+      "command_b": [
+        0.6000000238418579,
+        -0.30000001192092896,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_forward_turn_left_000",
+      "style": "mixed_left",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_forward_turn_left.txt",
+      "source_sha256": "72136f19348e69b5a27bd83f67e73ba92f61da219ed971af61940182642f5de4",
+      "output": "a1_mpc_forward_turn_left_000.npz",
+      "output_sha256": "349a422ba427a07d8ea6a570cbb6b0e2c3a94cf71337fe6420fce0d9dc398438",
+      "frames": 248,
+      "duration_s": 4.940000057220459,
+      "command_b": [
+        0.5,
+        0.0,
+        0.800000011920929
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_forward_turn_right_000",
+      "style": "mixed_right",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_forward_turn_right.txt",
+      "source_sha256": "047592c82c9e8efc9ceeb98ea445efb6a2a29230e0ecfe0260ad2d23da85a717",
+      "output": "a1_mpc_forward_turn_right_000.npz",
+      "output_sha256": "f215eff441ebf42943fcdbdc8795d022249cccc0797c6c669e30571dde65f185",
+      "frames": 260,
+      "duration_s": 5.179999828338623,
+      "command_b": [
+        0.5,
+        0.0,
+        -0.800000011920929
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_left_000",
+      "style": "lateral_left",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_left.txt",
+      "source_sha256": "940f8065f54813c0fc3d2cc5df0ea8866809d9f9afbb5ee780afaebeac29670c",
+      "output": "a1_mpc_left_000.npz",
+      "output_sha256": "20c597a35d1b1f3ef948f20dd5de41343a72cabf30d0009f1e337969da6a7d18",
+      "frames": 210,
+      "duration_s": 4.179999828338623,
+      "command_b": [
+        0.0,
+        0.25,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_right_000",
+      "style": "lateral_right",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_right.txt",
+      "source_sha256": "130f4b11368e883be0047efbcc06f83b1f375487a3490291cbfabc127c36c996",
+      "output": "a1_mpc_right_000.npz",
+      "output_sha256": "512b50a72339b32e2b7efbd1efeb102e995a11669e9aa3a9f3f09ec15f5f5028",
+      "frames": 201,
+      "duration_s": 4.0,
+      "command_b": [
+        0.0,
+        -0.25,
+        0.0
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_turn_left_000",
+      "style": "turn_left",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_turn_left.txt",
+      "source_sha256": "988c76ff639bb85a8a7a2b758cc20f2ffefe10245d680080645f96dcdaaa2120",
+      "output": "a1_mpc_turn_left_000.npz",
+      "output_sha256": "17131cc181950204f842ca6a7f5bd41ed86cb065fea8630b26cd6d11c70beed8",
+      "frames": 284,
+      "duration_s": 5.659999847412109,
+      "command_b": [
+        0.0,
+        0.0,
+        1.100000023841858
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    },
+    {
+      "name": "a1_mpc_turn_right_000",
+      "style": "turn_right",
+      "source": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\a1_mpc_turn_right.txt",
+      "source_sha256": "8600d81bb1253c10fc6d0c78463f2766214e5a2fe889490c5f3778ae0a227752",
+      "output": "a1_mpc_turn_right_000.npz",
+      "output_sha256": "16b8aa6df0be39e0e620ca206de0e48325f368c73ed208a84df86a42d6e068f8",
+      "frames": 284,
+      "duration_s": 5.659999847412109,
+      "command_b": [
+        0.0,
+        0.0,
+        -1.100000023841858
+      ],
+      "amp_state_dim": 31,
+      "amp_transition_dim": 62
+    }
+  ],
+  "excluded": [],
+  "source_directory": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343",
+  "source_collection_manifest": "D:\\A1_DreamWaq\\My_unitree_go2_gym\\datasets\\mocap_motions_a1_mpc_complete_ramps_20261008_015343\\collection_manifest.json",
+  "num_sequences": 10
+}

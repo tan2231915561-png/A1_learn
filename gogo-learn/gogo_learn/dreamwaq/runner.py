@@ -146,6 +146,13 @@ class DreamWaQOnPolicyRunner(OnPolicyRunner):
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        if hasattr(self.alg.policy, "history_includes_current"):
+            saved_dict["dreamwaq_observation_contract"] = {
+                "history_length": self.alg.policy.history_length,
+                "history_includes_current": self.alg.policy.history_includes_current,
+                "current_obs_dim": self.alg.policy.current_obs_dim,
+                "reconstruction_target_group": self.alg.policy.reconstruction_target_group,
+            }
         cenet_optimizer = getattr(self.alg, "cenet_optimizer", None)
         if cenet_optimizer is not None:
             saved_dict["cenet_optimizer_state_dict"] = cenet_optimizer.state_dict()

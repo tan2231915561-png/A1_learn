@@ -427,6 +427,11 @@ def main() -> None:
     env_cfg = parse_env_cfg(task, device=args_cli.device, num_envs=args_cli.num_envs)
     configure_env_cfg(env_cfg)
     agent_cfg = cli_args.parse_rsl_rl_cfg(task, args_cli)
+    if agent_cfg.class_name in {"DreamWaQOnPolicyRunner", "DreamWaQAMPOnPolicyRunner"}:
+        from gogo_learn.dreamwaq.checkpoint import apply_checkpoint_history
+
+        loaded_dreamwaq = torch.load(str(checkpoint), map_location="cpu", weights_only=False)
+        apply_checkpoint_history(loaded_dreamwaq, checkpoint, env_cfg, agent_cfg.policy)
 
     print(f"[INFO] DreamWaQ task: {task}", flush=True)
     env = gym.make(task, cfg=env_cfg)
@@ -445,14 +450,24 @@ def main() -> None:
             **policy_cfg,
         ).to(env.unwrapped.device)
         print(f"[INFO] Loading DreamWaQ checkpoint: {checkpoint}", flush=True)
-        loaded = torch.load(str(checkpoint), map_location=env.unwrapped.device, weights_only=False)
-        state_dict = loaded.get("model_state_dict")
+        state_dict = loaded_dreamwaq.get("model_state_dict")
         if not isinstance(state_dict, dict):
             raise ValueError("DreamWaQ checkpoint has no model_state_dict")
         policy_nn.load_state_dict(state_dict, strict=True)
         policy_nn.eval()
         policy = policy_nn.act_inference
         print("[INFO] DreamWaQ combined policy checkpoint loaded", flush=True)
+    elif agent_cfg.class_name == "AMPMLPOnPolicyRunner":
+        from gogo_learn.amp_mlp.amp_rsl_rl import AMPMLPOnPolicyRunner
+
+        print("[INFO] AMP-MLP environment wrapped; creating AMP-MLP policy runner", flush=True)
+        runner = AMPMLPOnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)
+        print("[INFO] AMP-MLP policy runner created", flush=True)
+        print(f"[INFO] Loading AMP-MLP checkpoint: {checkpoint}", flush=True)
+        runner.load(str(checkpoint), load_optimizer=False)
+        print("[INFO] AMP-MLP checkpoint loaded", flush=True)
+        policy = runner.get_inference_policy(device=env.unwrapped.device)
+        policy_nn = runner.alg.policy
     else:
         print("[INFO] DreamWaQ environment wrapped; creating policy runner", flush=True)
         runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=None, device=agent_cfg.device)

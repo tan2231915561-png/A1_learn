@@ -351,7 +351,7 @@ class DreamWaQPPO(PPO):
                 self._require_finite_gradients("DreamWaQ combined", combined_parameters)
                 nn.utils.clip_grad_norm_(combined_parameters, self.max_grad_norm, error_if_nonfinite=True)
                 self.optimizer.step()
-                self.policy.project_action_std_()
+                self._project_action_std()
                 self._require_finite_parameters("DreamWaQ combined", combined_parameters)
             else:
                 self._require_finite_gradients("PPO", self._rl_parameters)
@@ -359,7 +359,7 @@ class DreamWaQPPO(PPO):
                 nn.utils.clip_grad_norm_(self._rl_parameters, self.max_grad_norm, error_if_nonfinite=True)
                 nn.utils.clip_grad_norm_(self._cenet_parameters, self.max_grad_norm, error_if_nonfinite=True)
                 self.optimizer.step()
-                self.policy.project_action_std_()
+                self._project_action_std()
                 self._require_finite_parameters("PPO", self._rl_parameters)
                 self.cenet_optimizer.step()
                 self._require_finite_parameters("CENet", self._cenet_parameters)
@@ -411,6 +411,10 @@ class DreamWaQPPO(PPO):
             loss_dict["symmetry"] = mean_symmetry_loss
         loss_dict.update(mean_extra_losses)
         return loss_dict
+
+    def _project_action_std(self) -> None:
+        """Project std after each optimizer step; AMP can add joint-specific bounds."""
+        self.policy.project_action_std_()
 
     @staticmethod
     def _require_finite_tensor(label: str, value: torch.Tensor) -> None:

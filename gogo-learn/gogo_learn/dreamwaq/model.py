@@ -128,10 +128,9 @@ class ContextAidedEstimator(nn.Module):
 
         encoded = self.encoder(flat_history)
         velocity_mu, velocity_logvar, latent_stats = self._split_encoded(encoded)
-        velocity = self.reparameterize(
-            velocity_mu,
-            velocity_logvar,
-            force_sample=force_sample and self.sample_velocity,
+        velocity = (
+            self.reparameterize(velocity_mu, velocity_logvar, force_sample=force_sample)
+            if self.sample_velocity else velocity_mu
         )
         latent_mu, latent_logvar = latent_stats.chunk(2, dim=-1)
         latent_logvar = latent_logvar.clamp(min=-5.0, max=5.0)
@@ -403,6 +402,7 @@ class DreamWaQActorCritic(nn.Module):
         history_obs_group: str = "policy",
         current_obs_group: str | None = None,
         velocity_target_group: str | None = None,
+        reconstruction_target_group: str | None = None,
         critic_velocity_slice: tuple[int, int] | None = None,
         actor_obs_term_dims: tuple[int, ...] | list[int] | None = None,
         actor_cenet_mode: str = "deterministic",
@@ -428,6 +428,7 @@ class DreamWaQActorCritic(nn.Module):
         self.history_obs_group = history_obs_group
         self.current_obs_group = current_obs_group
         self.velocity_target_group = velocity_target_group
+        self.reconstruction_target_group = reconstruction_target_group
         self.critic_velocity_slice = critic_velocity_slice
         self.actor_obs_term_dims = tuple(actor_obs_term_dims) if actor_obs_term_dims is not None else None
         self.actor_cenet_mode = str(actor_cenet_mode)
@@ -467,6 +468,14 @@ class DreamWaQActorCritic(nn.Module):
             else:
                 current_obs_dim = history_dim // self.source_history_length
         self.current_obs_dim = int(current_obs_dim)
+        if reconstruction_target_group is not None:
+            if reconstruction_target_group not in obs:
+                raise ValueError(f"reconstruction target group '{reconstruction_target_group}' not in observations")
+            target_dim = obs[reconstruction_target_group].shape[-1]
+            if target_dim != self.current_obs_dim:
+                raise ValueError(
+                    f"reconstruction target dim must be {self.current_obs_dim}, got {target_dim}"
+                )
         if self.actor_obs_term_dims is not None:
             if sum(self.actor_obs_term_dims) != self.current_obs_dim:
                 raise ValueError(
@@ -518,7 +527,7 @@ class DreamWaQActorCritic(nn.Module):
             self.actor_history_normalizer = EmpiricalNormalization(self.current_obs_dim)
         else:
             self.actor_history_normalizer = nn.Identity()
-        # Isaac Lab's generic exporter applies this before the 225D actor input.
+        # Isaac Lab's generic exporter applies this before the flattened history input.
         # DreamWaQ normalization must happen after history reordering, inside actor.
         self.actor_obs_normalizer = nn.Identity()
         self.actor.history_normalizer = self.actor_history_normalizer
@@ -621,11 +630,15 @@ class DreamWaQActorCritic(nn.Module):
         next_obs: TensorDict | None = None,
         reconstruction_mask: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        """计算速度估计、下一观测重建和 VAE KL 三项辅助损失。"""
+        """Compute velocity, observation reconstruction and latent KL losses."""
 
         history, current_obs = self.split_actor_history(obs)
         output = self.cenet(history, current_obs)
-        if next_obs is None:
+        if self.reconstruction_target_group is not None:
+            target_obs = obs if next_obs is None else next_obs
+            # Clean targets and noisy actor frames must use the same units/statistics.
+            target_next = self.actor_history_normalizer(target_obs[self.reconstruction_target_group])
+        elif next_obs is None:
             target_next = current_obs
         else:
             _, target_next = self.split_actor_history(next_obs)

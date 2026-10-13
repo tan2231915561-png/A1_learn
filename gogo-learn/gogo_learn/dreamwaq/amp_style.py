@@ -32,13 +32,13 @@ STYLE_TO_ID = {name: index for index, name in enumerate(STYLE_NAMES)}
 class AMPStateNormalizer(nn.Module):
     """Reference-compatible running normalizer for AMP observations.
 
-    ``mean`` and ``std`` are kept as buffers for compatibility with the older
-    A1 checkpoints.  The additional ``count`` buffer records how much data has
-    contributed to the running moments, matching the reference ``Normalizer``.
+    Store pure float64 moments. Epsilon belongs only in the normalization
+    denominator, never in the variance merged into subsequent batches.
     """
 
     _DEFAULT_EPSILON = 1.0e-4
     _DEFAULT_COUNT = 1.0e-4
+    _FORMAT_VERSION = 2
 
     def __init__(
         self,
@@ -54,12 +54,15 @@ class AMPStateNormalizer(nn.Module):
             raise ValueError("AMP normalizer mean and std must be matching 1D tensors")
         if not torch.isfinite(mean).all() or not torch.isfinite(std).all():
             raise ValueError("AMP normalizer statistics must be finite")
+        if bool(torch.any(std < 0.0)):
+            raise ValueError("AMP normalizer standard deviation must be non-negative")
         if float(count) <= 0.0 or not np.isfinite(float(count)):
             raise ValueError("AMP normalizer count must be finite and positive")
         if float(epsilon) <= 0.0 or not np.isfinite(float(epsilon)):
             raise ValueError("AMP normalizer epsilon must be finite and positive")
-        self.register_buffer("mean", mean.detach().clone())
-        self.register_buffer("std", std.detach().clone().clamp(min=1.0e-4))
+        self.register_buffer("mean", mean.detach().to(dtype=torch.float64).clone())
+        self.register_buffer("var", std.detach().to(dtype=torch.float64).square())
+        self.register_buffer("format_version", torch.tensor(self._FORMAT_VERSION, device=mean.device))
         self.register_buffer(
             "count",
             torch.tensor(float(count), dtype=torch.float64, device=mean.device),
@@ -69,12 +72,18 @@ class AMPStateNormalizer(nn.Module):
         if self.clip_obs <= 0.0:
             raise ValueError("clip_obs must be positive")
 
+    @property
+    def std(self) -> torch.Tensor:
+        return torch.sqrt(self.var + self.epsilon)
+
     def forward(self, state: torch.Tensor) -> torch.Tensor:
         if state.shape[-1] != self.mean.numel():
             raise ValueError(
                 f"AMP normalizer expected last dimension {self.mean.numel()}, got {state.shape[-1]}"
             )
-        return torch.clamp((state - self.mean) / self.std, -self.clip_obs, self.clip_obs)
+        mean = self.mean.to(dtype=state.dtype)
+        std = self.std.to(dtype=state.dtype)
+        return torch.clamp((state - mean) / std, -self.clip_obs, self.clip_obs)
 
     @torch.no_grad()
     def update(self, states: torch.Tensor) -> None:
@@ -100,8 +109,7 @@ class AMPStateNormalizer(nn.Module):
         total_count = old_count + batch_count_tensor
         delta = batch_mean - self.mean
         new_mean = self.mean + delta * (batch_count_tensor.to(self.mean.dtype) / total_count.to(self.mean.dtype))
-        old_var = torch.square(self.std)
-        second_moment = old_var * old_count.to(self.mean.dtype) + batch_var * batch_count_tensor.to(self.mean.dtype)
+        second_moment = self.var * old_count + batch_var * batch_count_tensor
         second_moment = second_moment + torch.square(delta) * (
             old_count.to(self.mean.dtype)
             * batch_count_tensor.to(self.mean.dtype)
@@ -109,7 +117,7 @@ class AMPStateNormalizer(nn.Module):
         )
         new_var = second_moment / total_count.to(self.mean.dtype)
         self.mean.copy_(new_mean)
-        self.std.copy_(torch.sqrt(torch.clamp(new_var + self.epsilon, min=1.0e-8)).clamp(min=1.0e-4))
+        self.var.copy_(new_var.clamp(min=0.0))
         self.count.copy_(total_count)
 
     @torch.no_grad()
@@ -117,18 +125,28 @@ class AMPStateNormalizer(nn.Module):
         """Reset to the reference implementation's zero/one initialization."""
 
         self.mean.zero_()
-        self.std.fill_(1.0)
+        self.var.fill_(1.0)
         self.count.fill_(self._DEFAULT_COUNT)
 
     def load_state_dict(self, state_dict, strict: bool = True, assign: bool = False):
-        # Older A1 AMP checkpoints predate the running-count buffer.  Treat
-        # their statistics as a tiny-count warm start instead of rejecting
-        # the checkpoint outright.
+        if "format_version" not in state_dict or "var" not in state_dict:
+            raise ValueError(
+                "AMP normalizer legacy statistics contain accumulated epsilon; reset the AMP branch "
+                "with GOGO_AMP_RESET_DISCRIMINATOR=1 before resuming this checkpoint"
+            )
+        if int(state_dict["format_version"]) != self._FORMAT_VERSION:
+            raise ValueError("AMP normalizer checkpoint version is not supported")
+        variance = state_dict["var"]
+        if not bool(torch.isfinite(variance).all()) or bool(torch.any(variance < 0.0)):
+            raise ValueError("AMP normalizer checkpoint variance must be finite and non-negative")
+        if not bool(torch.isfinite(state_dict["mean"]).all()):
+            raise ValueError("AMP normalizer checkpoint mean must be finite")
+        count = state_dict["count"]
+        if count.numel() != 1 or not bool(torch.isfinite(count).all()) or float(count) <= 0.0:
+            raise ValueError("AMP normalizer checkpoint count must be finite and positive")
         state = dict(state_dict)
-        state.setdefault(
-            "count",
-            torch.tensor(self._DEFAULT_COUNT, dtype=self.count.dtype, device=self.count.device),
-        )
+        for key in ("mean", "var", "count"):
+            state[key] = state[key].to(dtype=torch.float64)
         return super().load_state_dict(state, strict=strict, assign=assign)
 
 
@@ -373,6 +391,74 @@ def amp_discriminator_mse_loss(
     )
 
 
+def discriminator_step(
+    discriminator: "AMPDiscriminator",
+    optimizer: torch.optim.Optimizer,
+    normalizer: AMPStateNormalizer,
+    *,
+    policy_state: torch.Tensor,
+    policy_next_state: torch.Tensor,
+    style_ids: torch.Tensor,
+    expert_dataset: AMPExpertDataset,
+    gradient_penalty_coef: float = 0.0,
+) -> dict[str, float]:
+    """Run one standalone discriminator update for tests and diagnostics.
+
+    The policy transition is detached before it enters this helper.  This
+    keeps the discriminator update independent from PPO/CENet gradients while
+    retaining the same 31D state contract as the integrated AMP runner.
+    """
+
+    if policy_state.shape != policy_next_state.shape:
+        raise ValueError("policy transition states must have matching shapes")
+    if policy_state.ndim != 2 or policy_state.shape[-1] != normalizer.mean.numel():
+        raise ValueError("policy transition shape does not match the AMP normalizer")
+    if style_ids.ndim != 1 or style_ids.shape[0] != policy_state.shape[0]:
+        raise ValueError("style_ids must contain one style per policy transition")
+    if float(gradient_penalty_coef) < 0.0 or not np.isfinite(float(gradient_penalty_coef)):
+        raise ValueError("gradient_penalty_coef must be finite and non-negative")
+
+    policy_state = policy_state.detach()
+    policy_next_state = policy_next_state.detach()
+    expert_state, expert_next_state = expert_dataset.sample_matching(style_ids.detach())
+    normalizer.update(torch.cat((policy_state, policy_next_state, expert_state, expert_next_state), dim=0))
+    policy_state_n = normalizer(policy_state)
+    policy_next_state_n = normalizer(policy_next_state)
+    expert_state_n = normalizer(expert_state)
+    expert_next_state_n = normalizer(expert_next_state)
+
+    policy_logits = discriminator.logits(policy_state_n, policy_next_state_n)
+    expert_logits = discriminator.logits(expert_state_n, expert_next_state_n)
+    loss = amp_discriminator_mse_loss(policy_logits, expert_logits)
+    gradient_penalty = torch.zeros((), device=loss.device, dtype=loss.dtype)
+    if gradient_penalty_coef > 0.0:
+        alpha = torch.rand(policy_state_n.shape[0], 1, device=policy_state_n.device)
+        interp_state = (alpha * policy_state_n + (1.0 - alpha) * expert_state_n).detach().requires_grad_(True)
+        interp_next = (alpha * policy_next_state_n + (1.0 - alpha) * expert_next_state_n).detach().requires_grad_(True)
+        interp_logits = discriminator.logits(interp_state, interp_next)
+        grad_state, grad_next = torch.autograd.grad(
+            interp_logits.sum(), (interp_state, interp_next), create_graph=True
+        )
+        gradient_penalty = (grad_state.square().sum(dim=-1) + grad_next.square().sum(dim=-1)).mean()
+        loss = loss + float(gradient_penalty_coef) * gradient_penalty
+
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    optimizer.step()
+    with torch.no_grad():
+        policy_accuracy = (policy_logits < 0.0).float().mean()
+        expert_accuracy = (expert_logits > 0.0).float().mean()
+    return {
+        "disc_loss": float(loss.detach().item()),
+        "disc_policy_accuracy": float(policy_accuracy.item()),
+        "disc_expert_accuracy": float(expert_accuracy.item()),
+        # Backward-compatible names used by the standalone AMP diagnostics.
+        "disc_accuracy_policy": float(policy_accuracy.item()),
+        "disc_accuracy_expert": float(expert_accuracy.item()),
+        "gradient_penalty": float(gradient_penalty.detach().item()),
+    }
+
+
 class AMPDiscriminator(nn.Module):
     def __init__(self, *, state_dim: int = 31, hidden_dims: tuple[int, ...] = (1024, 512)) -> None:
         super().__init__()
@@ -518,6 +604,7 @@ __all__ = [
     "STYLE_TO_ID",
     "amp_discriminator_mse_loss",
     "amp_reward_from_logits",
+    "discriminator_step",
 
 ]
 

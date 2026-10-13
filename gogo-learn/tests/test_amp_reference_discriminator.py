@@ -61,7 +61,7 @@ class AmpReferenceDiscriminatorTest(unittest.TestCase):
     def test_reward_uses_reference_quadratic_formula(self) -> None:
         logits = torch.tensor([-1.0, 0.0, 1.0, 3.0])
 
-        reward = amp_reward_from_logits(logits, amp_reward_coef=0.5)
+        reward = amp_reward_from_logits(logits, amp_reward_coef=0.5, time_step=0.02)
 
         expected = 0.02 * 0.5 * torch.clamp(1.0 - 0.25 * torch.square(logits - 1.0), min=0.0)
         self.assertTrue(torch.allclose(reward, expected))
@@ -93,13 +93,11 @@ class AmpReferenceDiscriminatorTest(unittest.TestCase):
         self.assertGreater(float(normalizer.count), 1.0e-4)
         self.assertTrue(torch.isfinite(normalizer.std).all())
 
-    def test_running_normalizer_loads_legacy_state_without_count(self) -> None:
+    def test_running_normalizer_rejects_legacy_state_without_count(self) -> None:
         normalizer = AMPStateNormalizer(torch.zeros(31), torch.ones(31))
 
-        normalizer.load_state_dict({"mean": torch.zeros(31), "std": torch.ones(31)})
-
-        self.assertTrue(torch.isfinite(normalizer.mean).all())
-        self.assertGreater(float(normalizer.count), 0.0)
+        with self.assertRaisesRegex(ValueError, "legacy.*reset"):
+            normalizer.load_state_dict({"mean": torch.zeros(31), "std": torch.ones(31)})
 
     def test_reference_contract_does_not_use_probability_classifier(self) -> None:
         source = Path(AMPDiscriminator.__module__.replace(".", "/") + ".py")

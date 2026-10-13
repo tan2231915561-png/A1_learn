@@ -17,6 +17,7 @@ class GogoDreamWaQActorCriticCfg(RslRlPpoActorCriticCfg):
     history_obs_group: str = "policy"
     critic_velocity_slice: tuple[int, int] = (45, 48)
     velocity_target_group: str | None = None
+    reconstruction_target_group: str | None = None
     actor_obs_term_dims: list[int] = [3, 3, 3, 12, 12, 12]
     actor_cenet_mode: str = "deterministic"
     cenet_sample_velocity: bool = False
@@ -49,7 +50,7 @@ class GogoDreamWaQAMPAlgorithmCfg(GogoDreamWaQPPOAlgorithmCfg):
     class_name: str = "DreamWaQAMPPPO"
     amp_manifest_path: str = str(
         Path(__file__).resolve().parents[3]
-        / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+        / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json"
     )
     amp_reward_coef: float = 2.0
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
@@ -98,6 +99,9 @@ class GogoA1DreamWaQPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
     max_iterations = 1000
     save_interval = 50
+    # Match the reference legged-gym contract: clip before env.step(), then
+    # expose the same clipped action through last_action observations.
+    clip_actions = 100.0
     experiment_name = "gogo_a1_dreamwaq_rough_v0"
     obs_groups = {"policy": ["policy"], "critic": ["critic"]}
     policy = GogoDreamWaQActorCriticCfg(
@@ -833,11 +837,12 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         critic_hidden_dims=[512, 256, 128],
         activation="elu",
         history_length=5,
-        history_includes_current=False,
+        history_includes_current=True,
         current_obs_dim=45,
         velocity_dim=3,
         context_dim=16,
         history_obs_group="policy",
+        reconstruction_target_group="cenet_target",
         critic_velocity_slice=(45, 48),
         actor_obs_term_dims=[3, 3, 3, 12, 12, 12],
         actor_cenet_mode="deterministic",
@@ -876,7 +881,8 @@ class GogoA1PaceDreamWaQAMPContinuationRunnerCfg(
         self.policy.critic_obs_normalization = True
         self.policy.velocity_target_normalization = True
         self.policy.history_length = 5
-        self.policy.history_includes_current = False
+        self.policy.history_includes_current = True
+        self.policy.reconstruction_target_group = "cenet_target"
         self.policy.critic_velocity_slice = (45, 48)
         self.policy.velocity_target_group = None
         self.policy.cenet_decoder_hidden_dims = [64, 128]
@@ -2566,7 +2572,7 @@ class GogoA1AMPMLPAlgorithmCfg(RslRlPpoAlgorithmCfg):
     class_name: str = "AMPMLPPPO"
     amp_manifest_path: str = str(
         Path(__file__).resolve().parents[3]
-        / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+        / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json"
     )
     amp_reward_coef: float = 0.5
     amp_discriminator_hidden_dims: list[int] = [1024, 512]
@@ -2587,6 +2593,8 @@ class GogoA1PaceAMPMLPFlatRunnerCfg(RslRlOnPolicyRunnerCfg):
     num_steps_per_env = 24
     max_iterations = 1000
     save_interval = 50
+    # Match the reference AMP/DreamWaQ action interface.
+    clip_actions = 100.0
     experiment_name = "gogo_a1_pace_amp_mlp_flat_fulltask_mix01_v0"
     obs_groups = {"policy": ["policy"], "critic": ["critic"]}
     policy = RslRlPpoActorCriticCfg(

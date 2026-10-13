@@ -38,6 +38,124 @@ REFERENCE_PLAY_TASK = "Gogo-A1-PACE-DreamWaQ-AMP-Reference-Play-v0"
 
 
 class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
+    def test_recovery_play_preserves_training_terrain_without_training_noise_and_resets(self) -> None:
+        from isaaclab.envs.mdp import UniformVelocityCommand
+        from isaaclab_ext.a1_locomotion.curriculum_rough_terrain import HfCurriculumRoughTerrainCfg
+        from isaaclab_ext.a1_locomotion.pace_torque_reporting import ReportedPaceDCMotor
+        from isaaclab_ext.a1_locomotion.terrain_recovery_env_cfg import (
+            GogoA1PaceDreamWaQAMPTerrainRecoveryPlayEnvCfg,
+        )
+
+        cfg = GogoA1PaceDreamWaQAMPTerrainRecoveryPlayEnvCfg()
+        self.assertIsInstance(cfg.scene.terrain.terrain_generator.sub_terrains["random_rough"],
+                              HfCurriculumRoughTerrainCfg)
+        self.assertIs(cfg.scene.robot.actuators["base_legs"].class_type, ReportedPaceDCMotor)
+        self.assertFalse(cfg.observations.policy.enable_corruption)
+        self.assertFalse(cfg.observations.critic.enable_corruption)
+        self.assertFalse(cfg.amp_expert_state_initialization)
+        self.assertIsNone(cfg.events.push_robot)
+        self.assertIsNone(cfg.events.base_external_force_torque)
+        self.assertIsNone(cfg.curriculum.terrain_levels)
+        self.assertIs(cfg.commands.base_velocity.class_type, UniformVelocityCommand)
+        spec = gym.spec("Gogo-A1-PACE-DreamWaQ-AMP-Terrain-Recovery-Play-v0")
+        self.assertTrue(spec.kwargs["env_cfg_entry_point"].endswith(
+            ":GogoA1PaceDreamWaQAMPTerrainRecoveryPlayEnvCfg"))
+
+    def test_continuation_critic_is_clean_while_training_actor_remains_noisy(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+        )
+        from isaaclab_ext.a1_locomotion.terrain_recovery_env_cfg import (
+            GogoA1PaceDreamWaQAMPTerrainRecoveryEnvCfg,
+        )
+
+        for env_type in (GogoA1PaceDreamWaQAMPContinuationEnvCfg,
+                         GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+                         GogoA1PaceDreamWaQAMPTerrainRecoveryEnvCfg):
+            with self.subTest(env=env_type.__name__):
+                cfg = env_type()
+                self.assertFalse(cfg.observations.critic.enable_corruption)
+                for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "height_scan"):
+                    self.assertIsNone(getattr(cfg.observations.critic, name).noise)
+                self.assertTrue(cfg.observations.policy.enable_corruption)
+                self.assertIsNotNone(cfg.observations.policy.joint_vel.noise)
+                self.assertFalse(cfg.observations.cenet_target.enable_corruption)
+
+    def test_continuation_task_and_amp_share_local_height_scan(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg,
+        )
+        from isaaclab_ext.a1_locomotion.terrain_recovery_env_cfg import (
+            GogoA1PaceDreamWaQAMPTerrainRecoveryEnvCfg,
+        )
+
+        for env_type in (GogoA1PaceDreamWaQAMPContinuationEnvCfg,
+                         GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+                         GogoA1PaceDreamWaQAMPTerrainRecoveryEnvCfg,
+                         GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg,
+                         GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg):
+            with self.subTest(env=env_type.__name__):
+                cfg = env_type()
+                reward_sensor = cfg.rewards.base_height_l2.params["sensor_cfg"]
+                amp_sensor = cfg.observations.amp_state.base_height.params["sensor_cfg"]
+                self.assertEqual(reward_sensor.name, "base_height_scanner")
+                self.assertEqual(amp_sensor.name, reward_sensor.name)
+                self.assertEqual(cfg.rewards.base_height_l2.params["target_height"], 0.314)
+                self.assertEqual(cfg.scene.base_height_scanner.pattern_cfg.size, [0.3, 0.3])
+                self.assertEqual(cfg.scene.base_height_scanner.pattern_cfg.resolution, 0.05)
+                self.assertEqual(cfg.scene.height_scanner.pattern_cfg.size, [1.6, 1.0])
+
+    def test_continuation_cenet_uses_past_only_history_and_clean_current_target(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+            GogoA1PaceDreamWaQAMPTerrainCurriculumEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg,
+        )
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationRunnerCfg,
+            GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg,
+        )
+
+        for env_type in (
+            GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
+            GogoA1PaceDreamWaQAMPTerrainCurriculumEnvCfg,
+            GogoA1PaceDreamWaQAMPContinuationFlatPlayEnvCfg,
+        ):
+            with self.subTest(env=env_type.__name__):
+                cfg = env_type()
+                self.assertEqual(cfg.observations.policy.history_length, 6)
+                target = cfg.observations.cenet_target
+                self.assertEqual(target.history_length, 0)
+                self.assertFalse(target.enable_corruption)
+                for name in ("base_ang_vel", "projected_gravity", "velocity_commands", "joint_pos", "joint_vel", "actions"):
+                    actor_term = getattr(cfg.observations.policy, name)
+                    clean_term = getattr(target, name)
+                    self.assertIs(clean_term.func, actor_term.func)
+                    self.assertEqual(clean_term.scale, actor_term.scale)
+                    self.assertEqual(clean_term.params, actor_term.params)
+
+        for runner_type in (GogoA1PaceDreamWaQAMPContinuationRunnerCfg, GogoA1PaceDreamWaQAMPContinuationPlayRunnerCfg):
+            runner = runner_type()
+            self.assertTrue(runner.policy.history_includes_current)
+            self.assertEqual(runner.policy.history_length, 5)
+            self.assertEqual(runner.policy.reconstruction_target_group, "cenet_target")
+            self.assertEqual(runner.algorithm.cenet_reconstruction_target, "current")
+
+    def test_continuation_acceleration_uses_control_step_function(self) -> None:
+        from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
+            GogoA1PaceDreamWaQAMPContinuationEnvCfg,
+            GogoA1PaceDreamWaQAMPTerrainCurriculumEnvCfg,
+        )
+
+        for env_type in (GogoA1PaceDreamWaQAMPContinuationEnvCfg, GogoA1PaceDreamWaQAMPTerrainCurriculumEnvCfg):
+            cfg = env_type()
+            self.assertIs(cfg.rewards.dof_acc_l2.func, gogo_mdp.dreamwaq_joint_acc_l2)
+            self.assertEqual(cfg.decimation * cfg.sim.dt, 0.02)
+
     def test_amp_flat_train_is_a_real_plane_with_amp_runner(self) -> None:
         from isaaclab_ext.a1_locomotion.pace_dreamwaq_amp_env_cfg import (
             GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg,
@@ -52,6 +170,12 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
 
         self.assertEqual(cfg.scene.terrain.terrain_type, "plane")
         self.assertIsNone(cfg.scene.terrain.terrain_generator)
+        self.assertIsNone(cfg.events.base_external_force_torque)
+        self.assertIsNotNone(cfg.events.push_robot)
+        self.assertEqual(cfg.events.push_robot.mode, "interval")
+        self.assertEqual(cfg.events.push_robot.interval_range_s, (6.0, 10.0))
+        self.assertIs(cfg.rewards.base_height_l2.func, gogo_mdp.reference_base_height_l1)
+        self.assertEqual(cfg.rewards.base_height_l2.params["target_height"], 0.314)
         self.assertTrue(spec.kwargs["env_cfg_entry_point"].endswith(
             ":GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg"
         ))
@@ -131,7 +255,7 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertEqual(env_cfg.events.physics_material.params["static_friction_range"], (0.55, 1.25))
         self.assertEqual(env_cfg.events.add_base_mass.params["mass_distribution_params"], (-0.75, 1.5))
         self.assertTrue(runner_cfg.policy.actor_obs_normalization)
-        self.assertFalse(runner_cfg.policy.history_includes_current)
+        self.assertTrue(runner_cfg.policy.history_includes_current)
         self.assertEqual(runner_cfg.policy.cenet_decoder_hidden_dims, [64, 128])
         self.assertEqual(runner_cfg.policy.critic_velocity_slice, (45, 48))
         self.assertEqual(runner_cfg.algorithm.class_name, "DreamWaQAMPPPO")
@@ -205,7 +329,7 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertFalse(cfg.algorithm.adaboot)
         self.assertTrue(Path(cfg.algorithm.amp_manifest_path).is_file())
         self.assertTrue(cfg.algorithm.amp_manifest_path.endswith(
-            "a1_pace_mpc_v3_actual_merged_state_transitions_20260912\\manifest.json"
+            "a1_pace_mpc_actual_complete_ramps_20261008_015343\\manifest.json"
         ))
         self.assertEqual(cfg.policy.history_length, 5)
         self.assertTrue(cfg.policy.history_includes_current)
@@ -215,6 +339,15 @@ class DreamWaQAMPEnvironmentCfgTest(unittest.TestCase):
         self.assertFalse(cfg.policy.critic_obs_normalization)
         self.assertFalse(cfg.policy.velocity_target_normalization)
         self.assertEqual(cfg.policy.cenet_decoder_hidden_dims, [128, 128])
+
+    def test_reference_style_action_clipping_is_enabled_for_amp_runners(self) -> None:
+        from isaaclab_ext.a1_locomotion.agents.rsl_rl_ppo_cfg import (
+            GogoA1PaceAMPMLPFlatRunnerCfg,
+            GogoA1PaceDreamWaQAMPContinuationRunnerCfg,
+        )
+
+        self.assertEqual(GogoA1PaceDreamWaQAMPContinuationRunnerCfg().clip_actions, 100.0)
+        self.assertEqual(GogoA1PaceAMPMLPFlatRunnerCfg().clip_actions, 100.0)
 
     def test_reference_parity_flat_task_uses_reference_commands_with_expert_reset_mix(self) -> None:
         cfg = GogoA1PaceDreamWaQAMPReferenceParityEnvCfg()

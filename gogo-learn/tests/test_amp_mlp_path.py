@@ -9,7 +9,7 @@ from tensordict import TensorDict
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = REPO_ROOT / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+MANIFEST = REPO_ROOT / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json"
 
 
 def test_amp_mlp_module_exports_isolated_algorithm_and_runner():
@@ -527,7 +527,7 @@ def test_reference_base_height_l1_uses_finite_terrain_mean():
         sensor_cfg=SceneEntityCfg("height_scanner"),
     )
 
-    assert torch.allclose(result, torch.tensor([0.05, 0.15]))
+    assert torch.allclose(result, torch.tensor([0.05, 0.15]).square())
 
 
 def test_new_flat_task_registration_is_additive():

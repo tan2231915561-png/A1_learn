@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -227,6 +228,11 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             "expert_logit_std": 0.0,
         }
         self._amp_metric_count = 0
+        self._amp_rollout_moments: torch.Tensor | None = None
+        self._amp_rollout_steps = 0
+        self._amp_command_steps = 0
+        self._amp_current_command: torch.Tensor | None = None
+        self._amp_height_target = 0.314
 
     def act(self, obs):
         state = obs["amp_state"].detach()
@@ -235,6 +241,12 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         if not bool(torch.isfinite(state).all()):
             raise FloatingPointError("environment AMP state contains NaN/Inf")
         self._amp_current_state = state
+        base_env = getattr(getattr(self, "env", None), "unwrapped", None)
+        command_manager = getattr(base_env, "command_manager", None)
+        self._amp_current_command = (
+            command_manager.get_command("base_velocity").detach().clone()
+            if command_manager is not None else None
+        )
         return super().act(obs)
 
     def _terminal_corrected_next_state(self, obs, dones, extras) -> torch.Tensor:
@@ -283,6 +295,7 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         self._amp_last_lambda = reported_lambda
         self._amp_last_lambda_min = reported_lambda
         self._amp_last_lambda_max = reported_lambda
+        self._record_amp_rollout_metrics(next_state, task_reward, disc_reward, final_reward)
 
         # Reference stores ALL transitions, no command or terrain gating.
         self.amp_replay.insert(
@@ -294,6 +307,49 @@ class DreamWaQAMPPPO(DreamWaQPPO):
         corrected_obs = obs.clone()
         corrected_obs["amp_state"] = next_state
         super().process_env_step(corrected_obs, final_reward, dones, extras)
+
+    @torch.no_grad()
+    def _record_amp_rollout_metrics(self, state, task_reward, disc_reward, final_reward) -> None:
+        task_weight = self.amp_task_reward_lerp if self.amp_reward_mode == "lerp" else 1.0
+        style_weight = 1.0 - task_weight if self.amp_reward_mode == "lerp" else 1.0
+        task, style = task_weight * task_reward, style_weight * disc_reward
+        height = state[:, 30]
+        command = getattr(self, "_amp_current_command", None)
+        lateral = state[:, 13] - command[:, 1] if command is not None else torch.zeros_like(height)
+        values = torch.stack(
+            (task, task.square(), style, style.square(), final_reward, final_reward.square(),
+             height, height.square(), (height - getattr(self, "_amp_height_target", 0.314)).square(),
+             state[:, 14].square(), lateral.square()), dim=-1,
+        ).mean(dim=0)
+        previous = getattr(self, "_amp_rollout_moments", None)
+        self._amp_rollout_moments = values if previous is None else previous + values
+        self._amp_rollout_steps = getattr(self, "_amp_rollout_steps", 0) + 1
+        self._amp_command_steps = getattr(self, "_amp_command_steps", 0) + int(command is not None)
+
+    @torch.no_grad()
+    def _take_amp_rollout_metrics(self) -> dict[str, float]:
+        metrics = {}
+        moments = getattr(self, "_amp_rollout_moments", None)
+        if moments is not None:
+            values = (moments / self._amp_rollout_steps).cpu().tolist()
+            for name, index in (("task_reward_weighted", 0), ("style_reward_weighted", 2), ("final_reward", 4)):
+                metrics[f"Metrics/AMP/{name}_mean"] = values[index]
+                metrics[f"Metrics/AMP/{name}_std"] = math.sqrt(max(values[index + 1] - values[index] ** 2, 0.0))
+            metrics["Metrics/AMP/policy_height_mean"] = values[6]
+            metrics["Metrics/AMP/policy_height_std"] = math.sqrt(max(values[7] - values[6] ** 2, 0.0))
+            metrics["Metrics/AMP/height_error_rms"] = math.sqrt(max(values[8], 0.0))
+            metrics["Metrics/AMP/vertical_velocity_rms"] = math.sqrt(max(values[9], 0.0))
+            if self._amp_command_steps:
+                metrics["Metrics/AMP/lateral_velocity_error_rms"] = math.sqrt(
+                    max(values[10] * self._amp_rollout_steps / self._amp_command_steps, 0.0)
+                )
+        self._amp_rollout_moments = None
+        self._amp_rollout_steps = self._amp_command_steps = 0
+        std = self.amp_normalizer.std
+        statistics = torch.stack((std[:12].mean(), std[12:15].mean(), std[15:18].mean(), std[18:30].mean(), std[30]))
+        for name, value in zip(("joint_pos", "base_lin_vel", "base_ang_vel", "joint_vel", "base_height"), statistics.cpu().tolist()):
+            metrics[f"Metrics/AMP/normalizer_std_{name}"] = value
+        return metrics
 
     def _amp_training_loss(
         self,
@@ -436,27 +492,44 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             }
         )
         self.amp_update_count += 1
-        # Reference per-joint min_std clamp after every PPO update
-        self._clamp_action_std_per_joint()
+        loss_dict.update(self._take_amp_rollout_metrics())
         return loss_dict
 
-    def _clamp_action_std_per_joint(self) -> None:
-        """Clamp actor std to reference per-joint minimums scaled by joint range.
+    def _project_action_std(self) -> None:
+        super()._project_action_std()
+        self._clamp_action_std_per_joint()
 
-        Reference: min_normalized_std = [0.05, 0.02, 0.05] * 4
-        multiplied by each joint's range, applied after every optimizer step.
+    @torch.no_grad()
+    def _clamp_action_std_per_joint(self) -> None:
+        """Apply A1's anatomical std floors in resolved action order.
+
+        Preserve hip/thigh/calf coefficients 0.05/0.02/0.05. GO2 uses
+        0.05 for all joints; both paths project after every optimizer step.
         """
-        min_normalized = torch.tensor(
-            [0.05, 0.02, 0.05] * 4,
-            device=self.policy.action_std.device,
-            dtype=self.policy.action_std.dtype,
-        )
-        joint_limits = self.env.unwrapped.scene["robot"].data.joint_pos_limits
-        # Shape is (num_envs, num_joints, 2); take env 0 since all envs share limits
-        joint_range = joint_limits[0, :, 1] - joint_limits[0, :, 0]
-        min_std = min_normalized * joint_range
-        with torch.no_grad():
-            self.policy.std.data.clamp_(min=min_std)
+        parameter = self.policy.std if self.policy.noise_std_type == "scalar" else self.policy.log_std
+        min_std = getattr(self, "_amp_min_action_std", None)
+        if min_std is None:
+            base_env = self.env.unwrapped
+            robot = base_env.scene["robot"]
+            joint_ids = base_env.action_manager.get_term("joint_pos")._joint_ids
+            if isinstance(joint_ids, slice):
+                joint_ids = list(range(len(robot.joint_names)))[joint_ids]
+            coefficients = {"hip": 0.05, "thigh": 0.02, "calf": 0.05}
+            joint_names = [robot.joint_names[index] for index in joint_ids]
+            try:
+                min_normalized = parameter.new_tensor([coefficients[name.split("_")[-2]] for name in joint_names])
+            except (KeyError, IndexError) as exc:
+                raise ValueError(f"AMP std bounds require A1 hip/thigh/calf joints, got {joint_names}") from exc
+            if min_normalized.shape != parameter.shape:
+                raise ValueError("AMP action joint order does not match the policy std shape")
+            joint_limits = robot.data.joint_pos_limits[0, joint_ids]
+            min_std = (min_normalized * (joint_limits[:, 1] - joint_limits[:, 0])).to(parameter)
+            if not bool(torch.isfinite(min_std).all()) or not bool((min_std > 0).all()):
+                raise ValueError("AMP action std floors require finite positive joint ranges")
+            if bool((min_std > self.policy.max_action_std).any()):
+                raise ValueError("AMP joint std floor exceeds the policy maximum std")
+            self._amp_min_action_std = min_std
+        parameter.clamp_(min=min_std if self.policy.noise_std_type == "scalar" else min_std.log())
 
     def reset_amp_normalizer(self) -> None:
         """Reset AMP statistics to the reference zero/one initialization."""
@@ -476,6 +549,19 @@ class DreamWaQAMPPPO(DreamWaQPPO):
 
         self.amp_replay.clear()
 
+    def reset_amp_training_state(self) -> None:
+        """Rebuild AMP only; retain policy weights and PPO/CENet Adam moments."""
+
+        for layer in self.amp_discriminator.modules():
+            if isinstance(layer, torch.nn.Linear):
+                layer.reset_parameters()
+        self.reset_amp_normalizer()
+        self.reset_amp_optimizer_state()
+        self.reset_amp_replay()
+        self.amp_update_count = 0
+        self._amp_rollout_moments = None
+        self._amp_rollout_steps = self._amp_command_steps = 0
+
     def amp_state_dict(self) -> dict:
         return {
             "amp_state_contract": "dof_pos+base_lin_vel+base_ang_vel+dof_vel+base_height",
@@ -492,8 +578,8 @@ class DreamWaQAMPPPO(DreamWaQPPO):
             raise ValueError("AMP manifest hash does not match checkpoint")
         if int(state.get("amp_state_dim", 0)) != AMP_STATE_DIM:
             raise ValueError("AMP checkpoint state width is not 31")
-        self.amp_discriminator.load_state_dict(state["amp_discriminator_state_dict"])
         self.amp_normalizer.load_state_dict(state["amp_normalizer_state_dict"])
+        self.amp_discriminator.load_state_dict(state["amp_discriminator_state_dict"])
         self.amp_replay.clear()
         self.amp_update_count = int(state.get("amp_update_count", 0))
 
@@ -508,6 +594,34 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
         # PPO does not retain its VecEnv; terrain-aware AMP needs read-only access
         # to per-environment terrain levels when scaling the reward.
         self.alg.env = self.env
+        reward_cfg = getattr(getattr(self.env.unwrapped.cfg, "rewards", None), "base_height_l2", None)
+        if reward_cfg is not None:
+            self.alg._amp_height_target = float(reward_cfg.params.get("target_height", 0.314))
+
+    def log(self, locs: dict, width: int = 80, pad: int = 35):
+        episode_infos = locs.get("ep_infos", [])
+        if episode_infos:
+            # Terrain families finish asynchronously; retain keys first seen later in the rollout.
+            first_info = dict(episode_infos[0])
+            for info in episode_infos[1:]:
+                for key in info:
+                    if key.startswith("Metrics/base_velocity/terrain/") and key not in first_info:
+                        first_info[key] = torch.empty(0, device=self.device)
+            locs = {**locs, "ep_infos": [first_info, *episode_infos[1:]]}
+        loss_dict = dict(locs["loss_dict"])
+        for key in list(loss_dict):
+            if key.startswith("Metrics/AMP/"):
+                value = loss_dict.pop(key)
+                if self.writer is not None:
+                    self.writer.add_scalar(key, value, locs["it"])
+        return super().log({**locs, "loss_dict": loss_dict}, width=width, pad=pad)
+
+    def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False) -> None:
+        if getattr(self, "_amp_rebuilt_from_checkpoint", False) and self.log_dir is not None:
+            self.save(str(Path(self.log_dir) / "amp_rebuilt_initial.pt"))
+            self._amp_rebuilt_from_checkpoint = False
+            print("[INFO] Saved initial checkpoint after AMP rebuild and before the first PPO update", flush=True)
+        return super().learn(num_learning_iterations, init_at_random_ep_len)
 
     def save(self, path: str, infos=None):
         # 复用 DreamWaQ runner 的 optimizer/CENet/terrain 保存合同。
@@ -545,13 +659,23 @@ class DreamWaQAMPOnPolicyRunner(DreamWaQOnPolicyRunner):
             if not load_optimizer and "terrain_curriculum_state" in loaded:
                 # 重置旧 optimizer 不应丢失 checkpoint 中每个环境的课程等级。
                 self._restore_terrain_curriculum(loaded)
+        if load_optimizer:
+            self.alg.learning_rate = float(self.alg.optimizer.param_groups[0]["lr"])
         if "amp_discriminator_state_dict" in loaded and not (
             reset_discriminator or (manifest_changed and reset_amp_on_manifest_change)
         ):
             self.alg.load_amp_state_dict(loaded)
         elif reset_discriminator:
-            print("[WARNING] AMP discriminator reset by GOGO_AMP_RESET_DISCRIMINATOR=1", flush=True)
+            self.alg.reset_amp_training_state()
+            self._amp_rebuilt_from_checkpoint = True
+            optimizer_status = "preserved" if load_optimizer else "reset"
+            print(
+                "[INFO] AMP discriminator, normalizer, replay and discriminator Adam state reset; "
+                f"PPO/CENet weights preserved, optimizer states {optimizer_status}", flush=True,
+            )
         elif manifest_changed and reset_amp_on_manifest_change:
+            self.alg.reset_amp_training_state()
+            self._amp_rebuilt_from_checkpoint = True
             print("[WARNING] AMP manifest changed; resetting discriminator, normalizer, and AMP replay state.", flush=True)
         else:
             print("[WARNING] Checkpoint has no AMP discriminator state; using a fresh discriminator.", flush=True)

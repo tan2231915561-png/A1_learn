@@ -137,3 +137,12 @@ The local A1 URDF used by default is:
 
 Use `/home/cb/IsaacLab/isaaclab.sh -p` for IsaacLab PPO training and play
 scripts so the simulator modules are on `PYTHONPATH`.
+
+## Current DreamWaQ + AMP bundle
+
+The current A1 DreamWaQ + AMP training layout, data contract, launcher
+parameters, and reproducibility notes are documented in
+`docs/current_training_bundle.md`. The active terrain continuation task is
+`Gogo-A1-PACE-DreamWaQ-AMP-Terrain-Curriculum-v0` and the checked-in AMP data
+is the 31D actual-state manifest under
+`data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/`.

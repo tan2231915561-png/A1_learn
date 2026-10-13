@@ -8,3 +8,21 @@
 
 # Full optimizer histories are large and are not required for runtime.
 a1_motor_id_flow_20260726_clean/pace-sim2real/logs/
+
+# Local training outputs and experiment logs. Checkpoints and TensorBoard
+# events remain on the training machine and are referenced by run metadata.
+/logs/
+/outputs/
+/gogo-learn/logs/
+/gogo-learn/outputs/
+/gogo-learn/*.log
+/gogo-learn/**/*.log
+/gogo-learn/tb*.out
+/gogo-learn/tb*.err
+/gogo-learn/.vscode/
+
+# Keep the small, current 31D actual-state dataset in Git. Other generated
+# dataset snapshots are local experiment artifacts and stay out of commits.
+/gogo-learn/data/amp/*
+!/gogo-learn/data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/
+!/gogo-learn/data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/**

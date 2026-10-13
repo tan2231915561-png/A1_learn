@@ -87,11 +87,14 @@ def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
         if parsed_lerp > 1.0:
             raise ValueError("GOGO_AMP_TASK_REWARD_LERP must be <= 1.0")
         agent_cfg.algorithm.amp_task_reward_lerp = parsed_lerp
-        print(
-            "[INFO] AMP reward mix override: "
-            f"task={parsed_lerp:.6g}, amp={1.0 - parsed_lerp:.6g}",
-            flush=True,
-        )
+        if getattr(agent_cfg.algorithm, "amp_reward_mode", "lerp") == "lerp":
+            print(
+                "[INFO] AMP reward mix override: "
+                f"task={parsed_lerp:.6g}, amp={1.0 - parsed_lerp:.6g}",
+                flush=True,
+            )
+        else:
+            print("[INFO] AMP lerp parameter is inactive in additive mode", flush=True)
     manifest = os.environ.get("GOGO_AMP_MANIFEST")
     if manifest:
         if not hasattr(agent_cfg.algorithm, "amp_manifest_path"):
@@ -146,7 +149,7 @@ def _gogo_apply_amp_diagnostic_overrides(agent_cfg) -> None:
 
 
 def _gogo_apply_terrain_and_command_overrides(env_cfg) -> None:
-    """Apply optional fixed difficulty/command settings before environment creation."""
+    """Apply optional difficulty and command bounds before environment creation."""
 
     difficulty_min = os.environ.get("GOGO_TERRAIN_DIFFICULTY_MIN")
     difficulty_max = os.environ.get("GOGO_TERRAIN_DIFFICULTY_MAX")
@@ -166,6 +169,27 @@ def _gogo_apply_terrain_and_command_overrides(env_cfg) -> None:
             raise ValueError("terrain difficulty override requires a terrain generator")
         terrain.difficulty_range = (low, high)
         print(f"[INFO] Terrain difficulty override: {low:.4f}..{high:.4f}", flush=True)
+
+    for env_name, range_name, threshold_name in (
+        ("GOGO_COMMAND_RANGE_X", "lin_vel_x", "min_abs_x"),
+        ("GOGO_COMMAND_RANGE_Y", "lin_vel_y", "min_abs_y"),
+        ("GOGO_COMMAND_RANGE_YAW", "ang_vel_z", "min_abs_yaw"),
+    ):
+        value = os.environ.get(env_name)
+        if not value:
+            continue
+        parts = value.replace(":", ",").split(",")
+        if len(parts) != 2:
+            raise ValueError(f"{env_name} must contain two comma-separated floats")
+        low, high = (_parse_finite_float(env_name, part.strip()) for part in parts)
+        if not low <= 0.0 <= high:
+            raise ValueError(f"{env_name} must satisfy min <= 0 <= max")
+        command = env_cfg.commands.base_velocity
+        min_abs = float(getattr(command, threshold_name, 0.0))
+        if (low, high) != (0.0, 0.0) and max(-low, high) <= min_abs:
+            raise ValueError(f"{env_name} cannot sample commands outside the {min_abs:g} dead zone")
+        setattr(command.ranges, range_name, (low, high))
+        print(f"[INFO] Training command range {range_name}: [{low:.6g}, {high:.6g}]", flush=True)
 
     fixed_command = os.environ.get("GOGO_FIXED_COMMAND")
     if fixed_command:
@@ -293,11 +317,30 @@ def _gogo_verify_a1_motor_runtime(env, task: str | None) -> None:
     actuator_name = actuator.__class__.__name__ if actuator is not None else "<missing>"
     is_pace = str(task or "").startswith("Gogo-A1-PACE")
     is_manifest_pace = _is_manifest_pace_dreamwaq_task(task)
+    is_go2_zero_offset = str(task) in {
+        "Gogo-A1-PACE-DreamWaQ-AMP-Go2-Zero-Offset-v0",
+        "Gogo-A1-PACE-DreamWaQ-AMP-Go2-Zero-Offset-Play-v0",
+    }
     expected_pace_actuator = "PaceDCMotor" if is_manifest_pace else "PaceBiasedDCMotor"
+    if str(task) == "Gogo-A1-PACE-DreamWaQ-AMP-Terrain-Recovery-v0" or is_go2_zero_offset:
+        expected_pace_actuator = "ReportedPaceDCMotor"
     if is_pace and actuator_name != expected_pace_actuator:
         raise RuntimeError(f"A1 PACE motor task must use {expected_pace_actuator} base_legs, got {actuator_name}")
-    if actuator_name not in {"DCMotor", "PaceBiasedDCMotor", "PaceDCMotor"}:
+    if actuator_name not in {"DCMotor", "PaceBiasedDCMotor", "PaceDCMotor", "ReportedPaceDCMotor"}:
         raise RuntimeError(f"A1 motor latency task must use a DCMotor-compatible base_legs actuator, got {actuator_name}")
+    if is_go2_zero_offset:
+        bias = actuator.encoder_bias
+        if actuator.cfg.encoder_bias != 0.0:
+            raise RuntimeError("GO2 zero-offset trial must disable fitted PACE encoder bias")
+        if not bool(bias.isfinite().all()) or bool((bias.abs() > 0.035).any()):
+            raise RuntimeError("GO2 zero-offset runtime bias must remain within [-0.035, 0.035] rad")
+        if str(task).endswith("-Play-v0") and bool((bias != 0.0).any()):
+            raise RuntimeError("Nominal GO2 zero-offset play task must use zero encoder bias")
+        print(
+            "[INFO] Verified GO2 motor zero-offset trial: fitted_bias=0, "
+            f"runtime_range=[{float(bias.min()):.6f}, {float(bias.max()):.6f}] rad",
+            flush=True,
+        )
 
     if is_pace:
         from isaaclab_ext.a1_locomotion.pace_actuator_cfg import A1_PACE_JOINT_ORDER
@@ -752,6 +795,20 @@ if __name__ == "__main__":
         "    agent_cfg.max_iterations = (\n"
         "        args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations\n"
         "    )\n"
+        "    num_steps_override = os.environ.get(\"GOGO_NUM_STEPS_PER_ENV\")\n"
+        "    if num_steps_override:\n"
+        "        agent_cfg.num_steps_per_env = int(num_steps_override)\n"
+        "    epochs_override = os.environ.get(\"GOGO_NUM_LEARNING_EPOCHS\")\n"
+        "    if epochs_override:\n"
+        "        agent_cfg.algorithm.num_learning_epochs = int(epochs_override)\n"
+        "    mini_batches_override = os.environ.get(\"GOGO_NUM_MINI_BATCHES\")\n"
+        "    if mini_batches_override:\n"
+        "        agent_cfg.algorithm.num_mini_batches = int(mini_batches_override)\n"
+        "    if any((num_steps_override, epochs_override, mini_batches_override)):\n"
+        "        print(\"[INFO] Runtime speed overrides: \"\n"
+        "              f\"steps/env={agent_cfg.num_steps_per_env}, \"\n"
+        "              f\"epochs={agent_cfg.algorithm.num_learning_epochs}, \"\n"
+        "              f\"mini_batches={agent_cfg.algorithm.num_mini_batches}\", flush=True)\n"
         "    lr_override = os.environ.get(\"GOGO_LR\")\n"
         "    if lr_override:\n"
         "        agent_cfg.algorithm.learning_rate = float(lr_override)\n"

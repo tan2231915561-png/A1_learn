@@ -21,6 +21,7 @@ if __name__ == "__main__":
     source = source.replace(
         "# PLACEHOLDER: Extension template (do not remove this comment)",
         "import isaaclab_ext.a1_locomotion  # noqa: F401\n"
+        "from gogo_learn.dreamwaq.checkpoint import apply_checkpoint_history\n"
         "from gogo_learn.joint_recording import JointTorqueVelocityCsvRecorder, default_joint_record_path, parse_env_id_list\n"
         "from training.isaaclab_train import _gogo_install_a1_motor_latency_model, _gogo_verify_a1_motor_runtime, _is_gogo_a1_motor_task, _is_manifest_pace_dreamwaq_task\n"
         "# PLACEHOLDER: Extension template (do not remove this comment)",
@@ -28,6 +29,9 @@ if __name__ == "__main__":
     )
     source = source.replace(
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n",
+        "    if agent_cfg.class_name in {\"DreamWaQOnPolicyRunner\", \"DreamWaQAMPOnPolicyRunner\"}:\n"
+        "        loaded_dreamwaq = torch.load(resume_path, map_location=\"cpu\", weights_only=False)\n"
+        "        apply_checkpoint_history(loaded_dreamwaq, resume_path, env_cfg, agent_cfg.policy)\n"
         "    env = gym.make(args_cli.task, cfg=env_cfg, render_mode=\"rgb_array\" if args_cli.video else None)\n"
         "    if _is_gogo_a1_motor_task(args_cli.task):\n"
         "        if _is_manifest_pace_dreamwaq_task(args_cli.task):\n"
@@ -60,8 +64,7 @@ if __name__ == "__main__":
         "            env.num_actions,\n"
         "            **policy_cfg,\n"
         "        ).to(env.unwrapped.device)\n"
-        "        loaded = torch.load(resume_path, map_location=env.unwrapped.device, weights_only=False)\n"
-        "        state_dict = loaded.get(\"model_state_dict\")\n"
+        "        state_dict = loaded_dreamwaq.get(\"model_state_dict\")\n"
         "        if not isinstance(state_dict, dict):\n"
         "            raise ValueError(\"DreamWaQ checkpoint has no model_state_dict\")\n"
         "        policy_nn.load_state_dict(state_dict, strict=True)\n"

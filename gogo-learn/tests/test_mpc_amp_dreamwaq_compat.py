@@ -12,11 +12,11 @@ from gogo_learn.dreamwaq.amp_style import AMPExpertDataset
 
 
 class MpcAmpDreamWaQCompatibilityTest(unittest.TestCase):
-    def test_amp_runner_defaults_to_the_validated_v3_manifest(self) -> None:
+    def test_amp_runner_defaults_to_the_current_actual_state_manifest(self) -> None:
         config_path = Path(__file__).resolve().parents[1] / "isaaclab_ext/a1_locomotion/agents/rsl_rl_ppo_cfg.py"
         source = config_path.read_text(encoding="utf-8")
         self.assertIn(
-            "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json", source
+            "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json", source
         )
 
     def test_dreamwaq_loader_accepts_v3_manifest_and_uses_saved_amp_state(self) -> None:

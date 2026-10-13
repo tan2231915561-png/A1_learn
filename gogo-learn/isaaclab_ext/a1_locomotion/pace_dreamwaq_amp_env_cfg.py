@@ -13,8 +13,12 @@ from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import CurriculumTermCfg as CurrTerm
+from isaaclab.terrains import MeshPlaneTerrainCfg
+from isaaclab.terrains.config.rough import ROUGH_TERRAINS_CFG
 from isaaclab.utils import configclass
 import isaaclab_tasks.manager_based.locomotion.velocity.mdp as mdp
+import isaaclab_tasks.manager_based.locomotion.velocity.mdp as velocity_mdp
 
 from . import mdp as gogo_mdp
 from gogo_learn.dreamwaq.amp_reward_config import (
@@ -26,6 +30,7 @@ from .env_cfg import GogoA1DreamWaQObservationsCfg
 from .pace_dreamwaq_mixed_terrain_env_cfg import (
     GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3EnvCfg,
     GogoA1PaceDreamWaQPaperRewardsMixedTerrainInitLevel3PlayEnvCfg,
+    PUBLIC_DREAMWAQ_TERRAIN_PROPORTIONS,
 )
 from .pace_dreamwaq_reference_env_cfg import (
     GogoA1DreamWaQReferenceObservationsCfg,
@@ -35,10 +40,16 @@ from .pace_dreamwaq_reference_env_cfg import (
 
 
 
-def _lateral_vel_y_l2(env, asset_cfg) -> torch.Tensor:
-    """Penalize body-frame lateral velocity to reduce drift."""
+def _lateral_vel_y_residual_l2(
+    env,
+    asset_cfg,
+    command_name: str = "base_velocity",
+) -> torch.Tensor:
+    """Penalize the residual between body-frame lateral velocity and command."""
     asset = env.scene[asset_cfg.name]
-    return torch.square(asset.data.root_lin_vel_b[:, 1])
+    command_y = env.command_manager.get_command(command_name)[:, 1]
+    velocity_residual = asset.data.root_lin_vel_b[:, 1] - command_y
+    return torch.square(velocity_residual)
 
 AMP_JOINT_ORDER = (
     "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
@@ -88,6 +99,74 @@ def _apply_amp_robustness_randomization(cfg) -> None:
         mode="interval",
         interval_range_s=(6.0, 10.0),
         params={"velocity_range": {"x": (-0.25, 0.25), "y": (-0.22, 0.22), "yaw": (-0.25, 0.25)}},
+    )
+
+
+def _apply_reference_flat_height_and_constraints(cfg):
+    """Use the reference height error and explicit gait-safety penalties."""
+    cfg.rewards.lateral_vel_penalty = RewTerm(
+        func=_lateral_vel_y_residual_l2,
+        weight=0.0,
+        params={
+            "asset_cfg": SceneEntityCfg("robot"),
+            "command_name": "base_velocity",
+        },
+    )
+    cfg.rewards.dof_torques_l2 = RewTerm(
+        func=velocity_mdp.joint_torques_l2,
+        weight=-1.0e-4,
+        params={"asset_cfg": SceneEntityCfg("robot")},
+    )
+
+    cfg.rewards.base_height_l2.func = gogo_mdp.reference_base_height_l1
+    cfg.rewards.base_height_l2.params["target_height"] = 0.314
+    cfg.rewards.base_height_l2.params["sensor_cfg"] = SceneEntityCfg("base_height_scanner")
+
+    foot_cfg = SceneEntityCfg(
+        "robot",
+        body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
+        preserve_order=True,
+    )
+    cfg.rewards.dreamwaq_foot_clearance.func = gogo_mdp.dreamwaq_foot_clearance_body_frame
+    cfg.rewards.dreamwaq_foot_clearance.params.pop("sensor_cfg", None)
+    cfg.rewards.dreamwaq_foot_clearance.params["asset_cfg"] = foot_cfg
+    cfg.rewards.dreamwaq_foot_clearance.params["desired_clearance"] = -0.20
+
+    cfg.rewards.stumble = RewTerm(
+        func=gogo_mdp.stumble_penalty,
+        weight=-0.5,
+        params={
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=["FL_foot", "FR_foot", "RL_foot", "RR_foot"],
+                preserve_order=True,
+            ),
+            "threshold_ratio": 5.0,
+        },
+    )
+    cfg.rewards.paper_non_foot_collision = RewTerm(
+        func=gogo_mdp.paper_collision_indicator,
+        weight=-1.0,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=".*", preserve_order=True),
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=("trunk", ".*_hip", ".*_thigh", ".*_calf"),
+            ),
+            "threshold": 1.0,
+        },
+    )
+    cfg.rewards.rear_hip_limit = RewTerm(
+        func=gogo_mdp.rear_hip_limit_penalty,
+        weight=-1.0,
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=["RL_hip_joint", "RR_hip_joint"],
+                preserve_order=True,
+            ),
+            "limit": 0.4,
+        },
     )
 
 
@@ -144,7 +223,32 @@ class GogoA1PaceDreamWaQAMPPlayEnvCfg(GogoA1PaceDreamWaQReferencePlayEnvCfg):
 
 @configclass
 class A1DreamWaQAMPContinuationObservationsCfg(GogoA1DreamWaQObservationsCfg):
-    """保持既有 MixedTerrain DreamWaQ 的观测，只增加 31D AMP 组。"""
+    """Six policy frames, a clean current target, and the existing 31D AMP state."""
+
+    @configclass
+    class PolicyCfg(GogoA1DreamWaQObservationsCfg.PolicyCfg):
+        def __post_init__(self) -> None:
+            super().__post_init__()
+            self.history_length = 6
+
+    @configclass
+    class CENetTargetCfg(GogoA1DreamWaQObservationsCfg.PolicyCfg):
+        def __post_init__(self) -> None:
+            super().__post_init__()
+            self.history_length = 0
+            self.enable_corruption = False
+
+    @configclass
+    class CriticCfg(GogoA1DreamWaQObservationsCfg.CriticCfg):
+        def __post_init__(self) -> None:
+            super().__post_init__()
+            self.enable_corruption = False
+            for name in ("base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "height_scan"):
+                getattr(self, name).noise = None
+
+    policy: PolicyCfg = PolicyCfg()
+    critic: CriticCfg = CriticCfg()
+    cenet_target: CENetTargetCfg = CENetTargetCfg()
 
     @configclass
     class AMPStateCfg(ObsGroup):
@@ -160,7 +264,7 @@ class A1DreamWaQAMPContinuationObservationsCfg(GogoA1DreamWaQObservationsCfg):
         )
         base_height = ObsTerm(
             func=gogo_mdp.amp_base_height,
-            params={"sensor_cfg": SceneEntityCfg("height_scanner")},
+            params={"sensor_cfg": SceneEntityCfg("base_height_scanner")},
         )
 
         def __post_init__(self) -> None:
@@ -179,6 +283,10 @@ class GogoA1PaceDreamWaQAMPContinuationEnvCfg(
     def __post_init__(self) -> None:
         super().__post_init__()
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
+        self.rewards.dof_acc_l2.func = gogo_mdp.dreamwaq_joint_acc_l2
+        self.rewards.base_height_l2.func = gogo_mdp.finite_base_height_l2
+        self.rewards.base_height_l2.params["target_height"] = 0.314
+        self.rewards.base_height_l2.params["sensor_cfg"] = SceneEntityCfg("base_height_scanner")
         # Option 2: expose levels 0..3 at reset while retaining the normal
         # success/failure terrain curriculum updates during training.
         self.scene.terrain.max_init_terrain_level = 3
@@ -203,22 +311,45 @@ class GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg(GogoA1PaceDreamWaQAMPContinuat
         self.amp_expert_state_initialization_prob = 0.85
         self.amp_expert_manifest_path = str(
             Path(__file__).resolve().parents[2]
-            / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+            / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json"
         )
-        # Stage 1b：重新开启域随机化，测试步态鲁棒性
-        # strict-reference flat mode disables reset-mode external forces
-        # so the robot starts from a clean expert state.
-        # Reference has push and domain randomization enabled
-        pass
+        # Use interval pushes rather than a permanent wrench on each episode.
+        self.events.base_external_force_torque = None
         # 对齐参考 AMP_for_hardware 的命令采样范围
         cmd = self.commands.base_velocity
         cmd.heading_command = False  # 直接给角速度，不走 heading 间接转换
         cmd.ranges.lin_vel_x = (-1.0, 2.0)   # 参考范围：前进可达 2.0
         cmd.ranges.lin_vel_y = (-0.3, 0.3)   # 参考范围：横移只给 ±0.3
         cmd.ranges.ang_vel_z = (-1.5, 1.5)   # 参考范围：yaw ±1.57
+        _apply_reference_flat_height_and_constraints(self)
         # 集中奖励配置：必须在 __post_init__ 最后调用
-        profile_name = os.environ.get("GOGO_REWARD_PROFILE", "flat_style")
+        profile_name = os.environ.get("GOGO_REWARD_PROFILE", "flat_full_task_no_height_no_clearance")
         apply_reward_profile(self, profile_name)
+
+
+@configclass
+class GogoA1PaceDreamWaQAMPTerrainCurriculumEnvCfg(GogoA1PaceDreamWaQAMPContinuationFlatEnvCfg):
+    """Continue calibrated flat policies with flat-only RSI and rough terrain curriculum."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        generator = ROUGH_TERRAINS_CFG.copy()
+        generator.num_cols = 25
+        generator.sub_terrains = {
+            "flat": MeshPlaneTerrainCfg(proportion=0.20),
+            **generator.sub_terrains,
+        }
+        for name, proportion in PUBLIC_DREAMWAQ_TERRAIN_PROPORTIONS.items():
+            generator.sub_terrains[name].proportion = 0.80 * proportion
+        generator.curriculum = True
+        self.scene.terrain.terrain_type = "generator"
+        self.scene.terrain.terrain_generator = generator
+        self.scene.terrain.max_init_terrain_level = 3
+        self.curriculum.terrain_levels = CurrTerm(func=gogo_mdp.terrain_levels_vel_public_init_guard)
+        # Adjacent steps must not shift the height target through the large observation scan.
+        self.rewards.base_height_l2.func = gogo_mdp.finite_base_height_l2
+        self.rewards.base_height_l2.params["sensor_cfg"] = SceneEntityCfg("base_height_scanner")
+        apply_reward_profile(self, os.environ.get("GOGO_REWARD_PROFILE", "flat_go2_calibrated_no_clearance"))
 
 
 @configclass
@@ -236,7 +367,7 @@ class GogoA1PaceDreamWaQAMPReferenceParityEnvCfg(GogoA1PaceDreamWaQAMPContinuati
         self.amp_expert_state_initialization_prob = 0.85
         self.amp_expert_manifest_path = str(
             Path(__file__).resolve().parents[2]
-            / "data/amp/a1_pace_mpc_v3_actual_merged_state_transitions_20260912/manifest.json"
+            / "data/amp/a1_pace_mpc_actual_complete_ramps_20261008_015343/manifest.json"
         )
         command = self.commands.base_velocity
         command.heading_command = False
@@ -255,8 +386,10 @@ class GogoA1PaceDreamWaQAMPContinuationPlayEnvCfg(
     def __post_init__(self) -> None:
         super().__post_init__()
         self.observations = A1DreamWaQAMPContinuationObservationsCfg()
+        self.rewards.dof_acc_l2.func = gogo_mdp.dreamwaq_joint_acc_l2
         self.observations.policy.enable_corruption = False
         self.observations.critic.enable_corruption = False
+        self.rewards.base_height_l2.params["target_height"] = 0.314
 
 
 @configclass
