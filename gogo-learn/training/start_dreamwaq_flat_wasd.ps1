@@ -101,6 +101,10 @@ $env:OMNI_KIT_ACCEPT_EULA = 'YES'
 $env:GOGO_A1_LATENCY_MODEL = '0'
 $env:GOGO_SKIP_EXPORT = '1'
 $env:GOGO_REQUIRE_DREAMWAQ_RSL = '1'
+$BundledRsl = 'D:/NVIDIA/dependencies/a1_pace_dreamwaq_remote_20260813/runtime/rsl_rl_3_0_1'
+if (!$env:GOGO_RSL_RL_RUNTIME -and (Test-Path -LiteralPath $BundledRsl)) {
+    $env:GOGO_RSL_RL_RUNTIME = $BundledRsl
+}
 $PyPaths = @($env:GOGO_RSL_RL_RUNTIME, $RepoRoot, (Join-Path $env:ISAACLAB_PATH 'scripts/reinforcement_learning/rsl_rl'))
 if (!$Task.StartsWith('Gogo2-')) {
     $Dependencies = 'D:\NVIDIA\dependencies\a1_pace_dreamwaq_remote_20260813'

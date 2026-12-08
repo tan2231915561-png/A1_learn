@@ -20,6 +20,10 @@ $isaacLab = if ($env:ISAACLAB_PATH) { $env:ISAACLAB_PATH } else { 'D:/NVIDIA/Isa
 if (!(Test-Path -LiteralPath (Join-Path $isaacLab 'scripts/reinforcement_learning/rsl_rl/train.py'))) {
     throw 'Set ISAACLAB_PATH to the Isaac Lab source directory.'
 }
+$BundledRsl = 'D:/NVIDIA/dependencies/a1_pace_dreamwaq_remote_20260813/runtime/rsl_rl_3_0_1'
+if (!$env:GOGO_RSL_RL_RUNTIME -and (Test-Path -LiteralPath $BundledRsl)) {
+    $env:GOGO_RSL_RL_RUNTIME = $BundledRsl
+}
 $rsl = $env:GOGO_RSL_RL_RUNTIME
 $pyPaths = @($rsl, $project, (Join-Path $isaacLab 'scripts/reinforcement_learning/rsl_rl'), $env:PYTHONPATH)
 if (!$OutputDirectory) {

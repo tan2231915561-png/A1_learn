@@ -26,6 +26,10 @@ $python = if ($env:GOGO_ISAACLAB_PYTHON) {
 } elseif (Test-Path 'D:/NVIDIA/env_isaaclab/Scripts/python.exe') {
     'D:/NVIDIA/env_isaaclab/Scripts/python.exe'
 } else { 'python' }
+$BundledRsl = 'D:/NVIDIA/dependencies/a1_pace_dreamwaq_remote_20260813/runtime/rsl_rl_3_0_1'
+if (!$env:GOGO_RSL_RL_RUNTIME -and (Test-Path -LiteralPath $BundledRsl)) {
+    $env:GOGO_RSL_RL_RUNTIME = $BundledRsl
+}
 $env:OMNI_KIT_ACCEPT_EULA = 'YES'
 $env:GOGO_REQUIRE_DREAMWAQ_RSL = '1'
 $env:GOGO2_MOTOR_MODEL = 'bam_m2'
