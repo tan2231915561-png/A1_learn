@@ -1,0 +1,2343 @@
+{
+  "workspace_name": "gogo2",
+  "branch": "codex/gogo2",
+  "created_local": "2026-11-09T17:39:56.336219+08:00",
+  "source_runtime": "C:\\Users\\22319\\.config\\superpowers\\worktrees\\A1_Base\\dreamwaq-pace-baseline-port\\gogo-learn",
+  "source_git_commit": "42424b7e5d7e4dbd5b1a03857929f6dafea5c022",
+  "source_git_branch": "codex/a1-dreamwaq-amp-training-bundle",
+  "source_was_dirty": true,
+  "copy_excluded_directories": [
+    "logs",
+    "outputs",
+    "data",
+    "__pycache__",
+    ".pytest_cache",
+    ".git",
+    ".venv"
+  ],
+  "copy_excluded_files": [
+    "*.pt",
+    "*.pth",
+    "*.onnx",
+    "*.pyc",
+    "*.log",
+    "*.err",
+    "*.out"
+  ],
+  "legacy_deployment_note": "Legacy A1 deployment source remains in the snapshot; it is not used by gogo2 preview and has not been adapted for gogo2.",
+  "provided_asset": "C:\\Users\\22319\\Downloads\\inspection_modified_final.usd",
+  "provided_asset_sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+  "source_mutations": [],
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "06dc7ba9cd46f6ad688e7679f3082c67248c48995e88d2d0038413a326ee9cfd",
+      "source_sha256": "06dc7ba9cd46f6ad688e7679f3082c67248c48995e88d2d0038413a326ee9cfd",
+      "status": "copied"
+    },
+    {
+      "path": "analysis/__init__.py",
+      "sha256": "303f3fb10472cec4b47bb55b63e99e2677dddd67a69024c38413df6a9b4d7150",
+      "source_sha256": "303f3fb10472cec4b47bb55b63e99e2677dddd67a69024c38413df6a9b4d7150",
+      "status": "copied"
+    },
+    {
+      "path": "analysis/pure_yaw_counterfactual.py",
+      "sha256": "de586ef9d0f51c0c2376a8304d495eed16d1296864fa065a71c9e78e77a8b9ba",
+      "source_sha256": "de586ef9d0f51c0c2376a8304d495eed16d1296864fa065a71c9e78e77a8b9ba",
+      "status": "copied"
+    },
+    {
+      "path": "assets/dog/dog.xml",
+      "sha256": "e3971a7098c99baf6789044257068adf8d39b2a133a97fe03666b6a8e10629d5",
+      "source_sha256": "e3971a7098c99baf6789044257068adf8d39b2a133a97fe03666b6a8e10629d5",
+      "status": "copied"
+    },
+    {
+      "path": "assets/gogo2/gogo2.usda",
+      "sha256": "295b1db34e12f91332414d7a3c798a32f4e38aa3bd5f4c89269e5833625c6568",
+      "status": "added"
+    },
+    {
+      "path": "assets/gogo2/inspection_modified_final.usd",
+      "sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+      "status": "added"
+    },
+    {
+      "path": "assets/gogo2/model_contract.json",
+      "sha256": "3a4a3daf03b185baea54a41cdd07f1eef072c28942e18d8aa5a4641a84450f01",
+      "status": "added"
+    },
+    {
+      "path": "configs/a1_interface.toml",
+      "sha256": "a71a5e8365b6170023077cf59c07bfee144b69caa60113e798e485a6a50bf74f",
+      "source_sha256": "a71a5e8365b6170023077cf59c07bfee144b69caa60113e798e485a6a50bf74f",
+      "status": "copied"
+    },
+    {
+      "path": "configs/a1_interface_unitree.toml",
+      "sha256": "dfd0f22409bf307e0b8e522aed92cecc966241aad8716a67dbc61a5b6d94112b",
+      "source_sha256": "dfd0f22409bf307e0b8e522aed92cecc966241aad8716a67dbc61a5b6d94112b",
+      "status": "copied"
+    },
+    {
+      "path": "configs/environment.toml",
+      "sha256": "41e96715c4ed963d4a06c1673c446213533d468f91bd5c7c24bc2a450c1be87b",
+      "source_sha256": "41e96715c4ed963d4a06c1673c446213533d468f91bd5c7c24bc2a450c1be87b",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/CMakeLists.txt",
+      "sha256": "955e07edfe750bcce4b541413111cb2a61d4353dbb1af499bd3f17c7efcca216",
+      "source_sha256": "955e07edfe750bcce4b541413111cb2a61d4353dbb1af499bd3f17c7efcca216",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/components/gogo_policy/CMakeLists.txt",
+      "sha256": "739fe8cba8d5289dfb453d543899c581234b45b5fd4ef73d16bf528e705e9989",
+      "source_sha256": "739fe8cba8d5289dfb453d543899c581234b45b5fd4ef73d16bf528e705e9989",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/components/gogo_policy/gogo_policy.c",
+      "sha256": "74b6550abe8ac5b6cb2746201c5879f960847afeeeafe62b9d102d9785f9c19b",
+      "source_sha256": "74b6550abe8ac5b6cb2746201c5879f960847afeeeafe62b9d102d9785f9c19b",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/components/gogo_policy/include/gogo_policy.h",
+      "sha256": "442bea3860b96d3257f478ad35c7166842fe32d7a5edcd3448a66a96c1dda42e",
+      "source_sha256": "442bea3860b96d3257f478ad35c7166842fe32d7a5edcd3448a66a96c1dda42e",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/main/CMakeLists.txt",
+      "sha256": "1bda5d1741547cbfb84c2f449f14cd350b075e59b6f0b731aeea24d477d63775",
+      "source_sha256": "1bda5d1741547cbfb84c2f449f14cd350b075e59b6f0b731aeea24d477d63775",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/main/main.c",
+      "sha256": "0ce945d07712487c5542d653d58090ed44a23f20c25dda0485dd3fbeb271fb37",
+      "source_sha256": "0ce945d07712487c5542d653d58090ed44a23f20c25dda0485dd3fbeb271fb37",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/models/a1_policy_model.c",
+      "sha256": "c951eae08f85ac47de89afff0008658c9afa7b498034a9844914b71e00fcc102",
+      "source_sha256": "c951eae08f85ac47de89afff0008658c9afa7b498034a9844914b71e00fcc102",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/models/a1_policy_model.h",
+      "sha256": "6e4830a17f97ae323f74b2e1320fb0fdbd876a7ee7bcfffeeef6e36484a6fb2e",
+      "source_sha256": "6e4830a17f97ae323f74b2e1320fb0fdbd876a7ee7bcfffeeef6e36484a6fb2e",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/models/policy_int8_report.json",
+      "sha256": "7cbcdfcace8af47064f5c505b2913b686db058ea49687c36e8a24f24273ffdf5",
+      "source_sha256": "7cbcdfcace8af47064f5c505b2913b686db058ea49687c36e8a24f24273ffdf5",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/README.md",
+      "sha256": "d35f1b1f4414c10f2aaf88f216cad93e9e57ac5fe8a30e4cce8dc8cf21a10fd6",
+      "source_sha256": "d35f1b1f4414c10f2aaf88f216cad93e9e57ac5fe8a30e4cce8dc8cf21a10fd6",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/esp32s3/sdkconfig.defaults",
+      "sha256": "41ce83d511704cd8d8bb1e0d387c22141e49a4cda74d08d2799a35bcaf2b12aa",
+      "source_sha256": "41ce83d511704cd8d8bb1e0d387c22141e49a4cda74d08d2799a35bcaf2b12aa",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/gogo_policy_fp32.c",
+      "sha256": "38e9f363adae884f7d596f07c28bb921bfe5a037c2e89750568c8837f85dabb6",
+      "source_sha256": "38e9f363adae884f7d596f07c28bb921bfe5a037c2e89750568c8837f85dabb6",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/gogo_policy_fp32.h",
+      "sha256": "61d8601883d6698dd1bc6f56b3a0616fc771e15def1ae133abc2609bbbd6b85d",
+      "source_sha256": "61d8601883d6698dd1bc6f56b3a0616fc771e15def1ae133abc2609bbbd6b85d",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/Makefile",
+      "sha256": "021770110225d73429fa457548c235bafe8e8dfba22c06f7595bde3a4be6601e",
+      "source_sha256": "021770110225d73429fa457548c235bafe8e8dfba22c06f7595bde3a4be6601e",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/models/a1_policy_model_fp32.c",
+      "sha256": "5ab2c91e132d32b04e73b743ea2741c8f0ff6d3b5f7322c8fcf66a3871b7310f",
+      "source_sha256": "5ab2c91e132d32b04e73b743ea2741c8f0ff6d3b5f7322c8fcf66a3871b7310f",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/models/a1_policy_model_fp32.h",
+      "sha256": "912cdc09c535ba3f6ea7f0eba451ac669f6daef6779a8648bdbb83a6aeb5743a",
+      "source_sha256": "912cdc09c535ba3f6ea7f0eba451ac669f6daef6779a8648bdbb83a6aeb5743a",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/models/policy_fp32_report.json",
+      "sha256": "a7ad8e03a995a5383af13b07a51c2c4dfa2a6451253fa3b5c6d648aeccf15156",
+      "source_sha256": "a7ad8e03a995a5383af13b07a51c2c4dfa2a6451253fa3b5c6d648aeccf15156",
+      "status": "copied"
+    },
+    {
+      "path": "deployment/rk3566/policy_server.c",
+      "sha256": "e8d4a2156acd910ff9439413f1d5c0385eac0b40f87143f44b8c3d7c7447095f",
+      "source_sha256": "e8d4a2156acd910ff9439413f1d5c0385eac0b40f87143f44b8c3d7c7447095f",
+      "status": "copied"
+    },
+    {
+      "path": "docs/a1_mpc_amp_v3.md",
+      "sha256": "443256bcc358704855855d108c885fcc0a06acda4e0bd5993b812af9338e79ac",
+      "source_sha256": "443256bcc358704855855d108c885fcc0a06acda4e0bd5993b812af9338e79ac",
+      "status": "copied"
+    },
+    {
+      "path": "docs/architecture.md",
+      "sha256": "455a3514faf10320bdf95d8175587b05869f27275784a0762089004dc07478c0",
+      "source_sha256": "455a3514faf10320bdf95d8175587b05869f27275784a0762089004dc07478c0",
+      "status": "copied"
+    },
+    {
+      "path": "docs/critic_privileged_sampling.md",
+      "sha256": "310c732bb5e07073f57af0f18e4192863438c405b4904de2eb5f899840ff9539",
+      "source_sha256": "310c732bb5e07073f57af0f18e4192863438c405b4904de2eb5f899840ff9539",
+      "status": "copied"
+    },
+    {
+      "path": "docs/current_training_bundle.md",
+      "sha256": "ea2dcc735d1f198e99e9068485ff7d604f9fd3e960075c6f7f4b4aff9f32ece4",
+      "source_sha256": "ea2dcc735d1f198e99e9068485ff7d604f9fd3e960075c6f7f4b4aff9f32ece4",
+      "status": "copied"
+    },
+    {
+      "path": "docs/dreamwaq_amp_a1_mpc_dataset_reference.md",
+      "sha256": "3a680dec7dc7c6a1bfb9cdbf679638f95f4e2af7880c070714c7eb0ec61802b9",
+      "source_sha256": "3a680dec7dc7c6a1bfb9cdbf679638f95f4e2af7880c070714c7eb0ec61802b9",
+      "status": "copied"
+    },
+    {
+      "path": "docs/dreamwaq_plan.md",
+      "sha256": "5c13c434239a00bca4a26bbe125c7525f5b184adb29e4290768beea24bbc3070",
+      "source_sha256": "5c13c434239a00bca4a26bbe125c7525f5b184adb29e4290768beea24bbc3070",
+      "status": "copied"
+    },
+    {
+      "path": "docs/execution.md",
+      "sha256": "92545799fcbe6563713cec470e3a30ebe973165a7557e3231d87cbcf72467a3a",
+      "source_sha256": "92545799fcbe6563713cec470e3a30ebe973165a7557e3231d87cbcf72467a3a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/pace_policy_convergence_plan.md",
+      "sha256": "d3e62ac54813a1cb62a6212617072dd3919b3bfa7a314da973c2606470f2483c",
+      "source_sha256": "d3e62ac54813a1cb62a6212617072dd3919b3bfa7a314da973c2606470f2483c",
+      "status": "copied"
+    },
+    {
+      "path": "docs/requirements.md",
+      "sha256": "938304726e75bc2ebc841ef5675ceaf2421592e90f41939e938def6c4bba8435",
+      "source_sha256": "938304726e75bc2ebc841ef5675ceaf2421592e90f41939e938def6c4bba8435",
+      "status": "copied"
+    },
+    {
+      "path": "docs/review.md",
+      "sha256": "a950f5e3f9cfd8e47792081f2c9af24fe5778f955ff2cb71d9f88fec89827b5f",
+      "source_sha256": "a950f5e3f9cfd8e47792081f2c9af24fe5778f955ff2cb71d9f88fec89827b5f",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-09-29-a1-amp-pure-mlp-flat.md",
+      "sha256": "89578a25d762cb101325089c95407ac6b0c8c402af657be93720d407a9fc8f66",
+      "source_sha256": "89578a25d762cb101325089c95407ac6b0c8c402af657be93720d407a9fc8f66",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-07-a1-amp-mujoco-kinematic-replay.md",
+      "sha256": "68e2fc7c40d1b0eb5b05782fb7180bf4d39da09eae8f74718ff9f9f42628256f",
+      "source_sha256": "68e2fc7c40d1b0eb5b05782fb7180bf4d39da09eae8f74718ff9f9f42628256f",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-09-amp-flat-calibration-short-run.md",
+      "sha256": "ab78ec3bc78a99ef12643c28ee9573ca96c076d508e56f939cab7427cc4a795a",
+      "source_sha256": "ab78ec3bc78a99ef12643c28ee9573ca96c076d508e56f939cab7427cc4a795a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-09-amp-normalizer-fix.md",
+      "sha256": "0b16a032ae103027b418291bcb50eff5b7bcd7d2da56b448f3afa9e27902cb8a",
+      "source_sha256": "0b16a032ae103027b418291bcb50eff5b7bcd7d2da56b448f3afa9e27902cb8a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-09-dreamwaq-amp-three-regressions.md",
+      "sha256": "c4e483cf485f7950a15a9ad5aa3a03f704b6fc9d87540c4ce6dae6b9cee23cea",
+      "source_sha256": "c4e483cf485f7950a15a9ad5aa3a03f704b6fc9d87540c4ce6dae6b9cee23cea",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-10-amp-terrain-continuation.md",
+      "sha256": "08967059234e9de9411f6b2937fc86d58e5dfb2b18aed5bb94734715e2f1e944",
+      "source_sha256": "08967059234e9de9411f6b2937fc86d58e5dfb2b18aed5bb94734715e2f1e944",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-10-cenet-history-acceleration-fixes.md",
+      "sha256": "7292958403bff5ab669e856556861cc73af1283933fa6ee18ba3056d36ad12c9",
+      "source_sha256": "7292958403bff5ab669e856556861cc73af1283933fa6ee18ba3056d36ad12c9",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-10-terrain-recovery.md",
+      "sha256": "fd198e7f1ae3912529e1b18ea65c64cd2e1ae82ee9874214835d81211b56184d",
+      "source_sha256": "fd198e7f1ae3912529e1b18ea65c64cd2e1ae82ee9874214835d81211b56184d",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-11-go2-zero-offset-trial.md",
+      "sha256": "af82626f1a665a285ae9d74ff4ce4381dcbb523b258466785a4dcceb540c07b7",
+      "source_sha256": "af82626f1a665a285ae9d74ff4ce4381dcbb523b258466785a4dcceb540c07b7",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-12-a1-selfcollision-continuation.md",
+      "sha256": "71cfdfc0e22eb099029892f0fe2ea3b5caac0a49b53147bea5b2521d7081178c",
+      "source_sha256": "71cfdfc0e22eb099029892f0fe2ea3b5caac0a49b53147bea5b2521d7081178c",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-12-height-penalty-ab.md",
+      "sha256": "6edaf47194144fe443c2df977abced4dbf2cee7dff17f6d3e9b8642b9996e657",
+      "source_sha256": "6edaf47194144fe443c2df977abced4dbf2cee7dff17f6d3e9b8642b9996e657",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-14-height-command-curriculum.md",
+      "sha256": "d33fa092f9ecb13fdc60f967e07827f4bff08961b9019af04717d593b6a4484a",
+      "source_sha256": "d33fa092f9ecb13fdc60f967e07827f4bff08961b9019af04717d593b6a4484a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-16-critic-privileged-sampling.md",
+      "sha256": "42d00d22a17ed4084b7541fadcb7e5117d87c62543c4e2f05dbfc25566919aed",
+      "source_sha256": "42d00d22a17ed4084b7541fadcb7e5117d87c62543c4e2f05dbfc25566919aed",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-16-flat-stability-reward.md",
+      "sha256": "17fb9b472d8ba614a645e0c41c73a6f7ea423cb23f8d4d0d939db7efed5851f7",
+      "source_sha256": "17fb9b472d8ba614a645e0c41c73a6f7ea423cb23f8d4d0d939db7efed5851f7",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-16-restore-terrain-training-fixes.md",
+      "sha256": "bee79e25699da7365deeda951e534a39469bc7936d6cdef42618c24279903775",
+      "source_sha256": "bee79e25699da7365deeda951e534a39469bc7936d6cdef42618c24279903775",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-17-flat-angular-lateral-penalties-500it.md",
+      "sha256": "fff38628830771383476bdb0efda60b49db4224ebe277f25a03dd943f85baa50",
+      "source_sha256": "fff38628830771383476bdb0efda60b49db4224ebe277f25a03dd943f85baa50",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-17-flat-lateral-tracking-500it.md",
+      "sha256": "e8495cc38e36db1b007e6e3edc97c9a27b4133c4dd4b54ce083aa85eb87418c5",
+      "source_sha256": "e8495cc38e36db1b007e6e3edc97c9a27b4133c4dd4b54ce083aa85eb87418c5",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-17-flat-lateral450-500it.md",
+      "sha256": "4af9f34c5a5c7723c953b1790b71eef4e7f5e2a031e80c604644510a56ccdd36",
+      "source_sha256": "4af9f34c5a5c7723c953b1790b71eef4e7f5e2a031e80c604644510a56ccdd36",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-17-flat-tight-tracking-500it.md",
+      "sha256": "190d29349d9eba49a80b2c0789670be37079fbd64fbada599f3c53e518dac2e9",
+      "source_sha256": "190d29349d9eba49a80b2c0789670be37079fbd64fbada599f3c53e518dac2e9",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-18-terrain75-stumble025-tracking120-2500it.md",
+      "sha256": "f427d56a564fed0a209e1e80df109be39ef1fbcab65db2ae9fc138dfb6b42d50",
+      "source_sha256": "f427d56a564fed0a209e1e80df109be39ef1fbcab65db2ae9fc138dfb6b42d50",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-19-terrain85-to70-flat-gait-gates.md",
+      "sha256": "fd1b15174b8f28081f0552ef7089363d166f189195d2b5d3106e992f2575a41b",
+      "source_sha256": "fd1b15174b8f28081f0552ef7089363d166f189195d2b5d3106e992f2575a41b",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-20-amp-training-switch.md",
+      "sha256": "4515d044832bc52e58ae24b98cff4a4e60231361969387838352058d3268bc67",
+      "source_sha256": "4515d044832bc52e58ae24b98cff4a4e60231361969387838352058d3268bc67",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-20-go2-tracking-no-hip-restart.md",
+      "sha256": "2c4b2daab8da890f8cd8cde73116668b84fb94b1da850f208d0ac3ecf4cfb0d8",
+      "source_sha256": "2c4b2daab8da890f8cd8cde73116668b84fb94b1da850f208d0ac3ecf4cfb0d8",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-20-history-buffer-throughput.md",
+      "sha256": "e3c6e369361873d56276eef882d8a9cf91635b32da9f96557bf4d90db7946922",
+      "source_sha256": "e3c6e369361873d56276eef882d8a9cf91635b32da9f96557bf4d90db7946922",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-20-single-dog-cpu-inference.md",
+      "sha256": "5df8089c9f6525d7d0b67bdfa5b7eca3fb89793561d50424eab10bc9b7521f5a",
+      "source_sha256": "5df8089c9f6525d7d0b67bdfa5b7eca3fb89793561d50424eab10bc9b7521f5a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-20-training-throughput.md",
+      "sha256": "a83b5f1395985b1fc0b7bad5dcbb51b0447de0dd6a1c782a6cea1c5117daf657",
+      "source_sha256": "a83b5f1395985b1fc0b7bad5dcbb51b0447de0dd6a1c782a6cea1c5117daf657",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-21-terrain-long-training-monitor.md",
+      "sha256": "420946bbfce618e75bcbdc1aeff65bf4e8599c09eb2cc728f69548be87dc5017",
+      "source_sha256": "420946bbfce618e75bcbdc1aeff65bf4e8599c09eb2cc728f69548be87dc5017",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-base-contact-duration-1500it.md",
+      "sha256": "06a9f371b387b6303fc5f7092c18ec54b7f70300414361bd5667dbf52f140295",
+      "source_sha256": "06a9f371b387b6303fc5f7092c18ec54b7f70300414361bd5667dbf52f140295",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-restore-tracking248832-1000it.md",
+      "sha256": "11f7538dafe9d4d08829720bbc19dd61fdb48305c374780d98626c2e7a1bdb68",
+      "source_sha256": "11f7538dafe9d4d08829720bbc19dd61fdb48305c374780d98626c2e7a1bdb68",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-stair-smoothness-1000it.md",
+      "sha256": "83c166fa4053fec499040527f85c6eeaa5a0e28eab7ca56d9b6aa4891ab0a2d4",
+      "source_sha256": "83c166fa4053fec499040527f85c6eeaa5a0e28eab7ca56d9b6aa4891ab0a2d4",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-task07-amp03-1000it.md",
+      "sha256": "66d24715dda19ed43d23179866a3a176ffe723df1f4c698bfb29dcb041cd97b5",
+      "source_sha256": "66d24715dda19ed43d23179866a3a176ffe723df1f4c698bfb29dcb041cd97b5",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-terrain75complex-resume1898it.md",
+      "sha256": "095e03033806054a199e41bb0d80f7662f800bfa52cbd8765a45771884ba6e66",
+      "source_sha256": "095e03033806054a199e41bb0d80f7662f800bfa52cbd8765a45771884ba6e66",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-tracking20736-std030-1500it.md",
+      "sha256": "139d3ee8cf9e18cc6e93d93faa32da813f9c0771cffeea61004aefa5cf1c5687",
+      "source_sha256": "139d3ee8cf9e18cc6e93d93faa32da813f9c0771cffeea61004aefa5cf1c5687",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-22-velocity-std035-task08-amp02-7500it.md",
+      "sha256": "d244bd180e5a3db1166e7080ae67b7f8da273cb2a7abb3689e531ec3aa6d0fe6",
+      "source_sha256": "d244bd180e5a3db1166e7080ae67b7f8da273cb2a7abb3689e531ec3aa6d0fe6",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-angular-stability-500it.md",
+      "sha256": "606e891bfdb887f8eb8c2b94224289404396d8333bb9e20d3cedcb411f69d9f4",
+      "source_sha256": "606e891bfdb887f8eb8c2b94224289404396d8333bb9e20d3cedcb411f69d9f4",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-boundedrough-task08-amp02-1500it.md",
+      "sha256": "e610f38017e1166b2b94ca791c3d8c20ab4d28ac377286d530fe238032d8f0f2",
+      "source_sha256": "e610f38017e1166b2b94ca791c3d8c20ab4d28ac377286d530fe238032d8f0f2",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-feet-airtime-after-current-1000it.md",
+      "sha256": "cb9f339e41b61a054dd1dcf7e7e7cb673d6db7d50ce324b9eeb93bd8e76d47b8",
+      "source_sha256": "cb9f339e41b61a054dd1dcf7e7e7cb673d6db7d50ce324b9eeb93bd8e76d47b8",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-high-frequency-action-penalty.md",
+      "sha256": "af4dd1bd204edd32322d294ef8f1f46a498d5af9b9cf5b1999f18ea26e7d4128",
+      "source_sha256": "af4dd1bd204edd32322d294ef8f1f46a498d5af9b9cf5b1999f18ea26e7d4128",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-noairtime-task06-amp04-1500it.md",
+      "sha256": "01767a92a51d49b7af0362acb9e61bae5553595c78f471bc0eef4cf3e0e3619c",
+      "source_sha256": "01767a92a51d49b7af0362acb9e61bae5553595c78f471bc0eef4cf3e0e3619c",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-restore-encoder-zero-offset.md",
+      "sha256": "766488d52562d5e120892056da0e3f2397b9aa32b2c5860748fb1139fd1d69ff",
+      "source_sha256": "766488d52562d5e120892056da0e3f2397b9aa32b2c5860748fb1139fd1d69ff",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-std020-angular025-1500it.md",
+      "sha256": "9a70062ae145b4b0b0063f8a3b4e821bebaa7f1306b12792ea012d8d43be7cd1",
+      "source_sha256": "9a70062ae145b4b0b0063f8a3b4e821bebaa7f1306b12792ea012d8d43be7cd1",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-23-variable-tread-stairs.md",
+      "sha256": "acf8a56bc2c229e404b506aa5b1aa1524ac3a1beba4e11dc9029f6d00beeb5e9",
+      "source_sha256": "acf8a56bc2c229e404b506aa5b1aa1524ac3a1beba4e11dc9029f6d00beeb5e9",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-24-nohip-airtime-repair.md",
+      "sha256": "14e7c202a2675830f6631585eef2b9600f79505f4fc62684e04ac19a86b43664",
+      "source_sha256": "14e7c202a2675830f6631585eef2b9600f79505f4fc62684e04ac19a86b43664",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-24-speed-posture-continuation.md",
+      "sha256": "5cb96f3ccb6a228245214b73cccdf1e188024b61d19ec925e8e9ab83d812efdf",
+      "source_sha256": "5cb96f3ccb6a228245214b73cccdf1e188024b61d19ec925e8e9ab83d812efdf",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-24-terrain-posture-recovery.md",
+      "sha256": "b8b91cf8f36aefa9026ba63dd518cbd1fdcf323313b5d642648e950e9590e66c",
+      "source_sha256": "b8b91cf8f36aefa9026ba63dd518cbd1fdcf323313b5d642648e950e9590e66c",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-25-contact-slip-heading.md",
+      "sha256": "28f221110cc5c77731f207d0134d4bd98610d919d858c3029bb0aa8b80e6084f",
+      "source_sha256": "28f221110cc5c77731f207d0134d4bd98610d919d858c3029bb0aa8b80e6084f",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-10-29-contact-slip-selective-gates.md",
+      "sha256": "fb68db0862c40bbe36556fa2d87a88be70b37b0df9794886dd829ba10c7b33a5",
+      "source_sha256": "fb68db0862c40bbe36556fa2d87a88be70b37b0df9794886dd829ba10c7b33a5",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-09-29-a1-amp-simple-mlp-design.md",
+      "sha256": "02c354058b16141ac86fa656b46657d7fe715bc91d025ad7c93e212aac6a8fc9",
+      "source_sha256": "02c354058b16141ac86fa656b46657d7fe715bc91d025ad7c93e212aac6a8fc9",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-07-a1-amp-mujoco-kinematic-replay-design.md",
+      "sha256": "f28b9f16d28688e33f3c22c22804d9bf81ef4d4624b39df3746f00078d9f6434",
+      "source_sha256": "f28b9f16d28688e33f3c22c22804d9bf81ef4d4624b39df3746f00078d9f6434",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-11-go2-zero-offset-trial-design.md",
+      "sha256": "088fbb7919fae28da25689fe17d42bd507477a86d876c815fe4a01f56b8c3c10",
+      "source_sha256": "088fbb7919fae28da25689fe17d42bd507477a86d876c815fe4a01f56b8c3c10",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-12-height-penalty-ab-design.md",
+      "sha256": "86bacafb59fad4f1d2e570520b5765da27aa5e1cbcc1371ba68497d0a5d69b71",
+      "source_sha256": "86bacafb59fad4f1d2e570520b5765da27aa5e1cbcc1371ba68497d0a5d69b71",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-16-flat-stability-reward-design.md",
+      "sha256": "d99bd022a628cc8723c41fea5171b17b60b1fd9beca659b77f245ef4a48bbed6",
+      "source_sha256": "d99bd022a628cc8723c41fea5171b17b60b1fd9beca659b77f245ef4a48bbed6",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-20-amp-training-switch-design.md",
+      "sha256": "21042d540fc06ac3a91c6d5ec585b8a58fe42f8182fce3a3f52b67c10996068a",
+      "source_sha256": "21042d540fc06ac3a91c6d5ec585b8a58fe42f8182fce3a3f52b67c10996068a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-20-history-buffer-throughput-design.md",
+      "sha256": "3f85a563fb451563a125a989d80adcc12fd90151335b0bbac953a81af4064fdb",
+      "source_sha256": "3f85a563fb451563a125a989d80adcc12fd90151335b0bbac953a81af4064fdb",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-20-single-dog-cpu-inference-design.md",
+      "sha256": "49a80ce750b10e45584ef7532f5ac951ed55ac3f3060f2d29a503d0cb8da559d",
+      "source_sha256": "49a80ce750b10e45584ef7532f5ac951ed55ac3f3060f2d29a503d0cb8da559d",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-20-training-throughput-design.md",
+      "sha256": "b4f700c730051af0d4f306cf4155ac2b041f2181ac5c8b9aeacb55ac4001654c",
+      "source_sha256": "b4f700c730051af0d4f306cf4155ac2b041f2181ac5c8b9aeacb55ac4001654c",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-base-contact-duration-design.md",
+      "sha256": "66cef5a1439adea570522467ac06814196118f840bd19ba7feae93270fa35192",
+      "source_sha256": "66cef5a1439adea570522467ac06814196118f840bd19ba7feae93270fa35192",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-restore-tracking248832-design.md",
+      "sha256": "d9b183bd39fd0b86eb6d9db6ba7237767c768cd6e0b2b5a6ae6f7174ca9fbe30",
+      "source_sha256": "d9b183bd39fd0b86eb6d9db6ba7237767c768cd6e0b2b5a6ae6f7174ca9fbe30",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-stair-smoothness-1000it-design.md",
+      "sha256": "429d6bbee099da76593860fe41caa461d3721b49e80f018dd8d96d8bbc9d69c7",
+      "source_sha256": "429d6bbee099da76593860fe41caa461d3721b49e80f018dd8d96d8bbc9d69c7",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-task07-amp03-continuation-design.md",
+      "sha256": "17e2f19a75d89e65ea37f5e87c5041f3971515c1f2a09afeb24d62706580010d",
+      "source_sha256": "17e2f19a75d89e65ea37f5e87c5041f3971515c1f2a09afeb24d62706580010d",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-terrain75complex-continuation-design.md",
+      "sha256": "93abd649ce0cdfcff34b99b265dab17fe4e28010e8a17104922b7b22c2f7f68d",
+      "source_sha256": "93abd649ce0cdfcff34b99b265dab17fe4e28010e8a17104922b7b22c2f7f68d",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-tracking20736-std030-design.md",
+      "sha256": "8f62266f1b7866608d61bd6ca67e583c6be3cdda26e3f6e7925925733d2da738",
+      "source_sha256": "8f62266f1b7866608d61bd6ca67e583c6be3cdda26e3f6e7925925733d2da738",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-22-velocity-std035-task08-amp02-design.md",
+      "sha256": "2d187fd74afb9b2508fc364c66aea0a28758304f2080a2e20baa82ef5a8ae09d",
+      "source_sha256": "2d187fd74afb9b2508fc364c66aea0a28758304f2080a2e20baa82ef5a8ae09d",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-angular-stability-500it-design.md",
+      "sha256": "8d5c7d8c1696539bb261d7484233ba56e00f9ca008d190a8f9f48228f4c63761",
+      "source_sha256": "8d5c7d8c1696539bb261d7484233ba56e00f9ca008d190a8f9f48228f4c63761",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-boundedrough-task08-amp02-design.md",
+      "sha256": "1fa401fa9174a19022fcd5452ef04efc4cc425677ee731d013fb5f4249637f03",
+      "source_sha256": "1fa401fa9174a19022fcd5452ef04efc4cc425677ee731d013fb5f4249637f03",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-feet-airtime-after-current-design.md",
+      "sha256": "1af3e5466e8516c85df325e296439dbd50a48601aed8844813c7b915983cfefa",
+      "source_sha256": "1af3e5466e8516c85df325e296439dbd50a48601aed8844813c7b915983cfefa",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-high-frequency-action-penalty-design.md",
+      "sha256": "8916d54867c16bdc22b85029213a8c5c861d67bb2f399ff0a0dc5ed3fe017fca",
+      "source_sha256": "8916d54867c16bdc22b85029213a8c5c861d67bb2f399ff0a0dc5ed3fe017fca",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-noairtime-task06-amp04-design.md",
+      "sha256": "b8a8834449724ef2119a36e781f4a730a365f73cdd113f2b07f4cf8e0a63d279",
+      "source_sha256": "b8a8834449724ef2119a36e781f4a730a365f73cdd113f2b07f4cf8e0a63d279",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-restore-encoder-zero-offset-design.md",
+      "sha256": "df87edc6e7151c812cd25babefc109e3fb420811e8ded91898e728bd031e1c34",
+      "source_sha256": "df87edc6e7151c812cd25babefc109e3fb420811e8ded91898e728bd031e1c34",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-std020-angular025-1500it-design.md",
+      "sha256": "0a60b26e0b044bf89a79249027319bd71bec68c97d53963fbd5ab1065c44f4a8",
+      "source_sha256": "0a60b26e0b044bf89a79249027319bd71bec68c97d53963fbd5ab1065c44f4a8",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-23-variable-tread-stairs-design.md",
+      "sha256": "df8840de750193c6cc7a1f0f08e1d92ff8602433747b8504eb270d30a850e57a",
+      "source_sha256": "df8840de750193c6cc7a1f0f08e1d92ff8602433747b8504eb270d30a850e57a",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-24-nohip-airtime-repair-design.md",
+      "sha256": "9917a4b2a706105685b0f34219ae9655e7d5e525c59dc38ac24ea4bc0c787ea3",
+      "source_sha256": "9917a4b2a706105685b0f34219ae9655e7d5e525c59dc38ac24ea4bc0c787ea3",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-24-terrain-posture-recovery-design.md",
+      "sha256": "7a97139344e93a7d909387ac4e4e3393353f33abad188075d3fd06b01c2e1b63",
+      "source_sha256": "7a97139344e93a7d909387ac4e4e3393353f33abad188075d3fd06b01c2e1b63",
+      "status": "copied"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-10-25-contact-slip-heading-design.md",
+      "sha256": "8e8c981649abefd6a60ab686980e40311d16a4199096a4b8535da8ffec466621",
+      "source_sha256": "8e8c981649abefd6a60ab686980e40311d16a4199096a4b8535da8ffec466621",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/__init__.py",
+      "sha256": "cbd010ec958b0e2838d4dfd858aa9e30790ab8396d96d4ce5dd4efde485ce3ea",
+      "source_sha256": "cbd010ec958b0e2838d4dfd858aa9e30790ab8396d96d4ce5dd4efde485ce3ea",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/a1_interface.py",
+      "sha256": "679c9aeb9c2b5f718883b8ef36773405d9d3e051d2bf54bda2c14a2989a8b637",
+      "source_sha256": "679c9aeb9c2b5f718883b8ef36773405d9d3e051d2bf54bda2c14a2989a8b637",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/amp_mlp/__init__.py",
+      "sha256": "98da57b6e84e75fc5a87fe58b2e2a7d59ebb78f1d71473e286dd932c1431ee00",
+      "source_sha256": "98da57b6e84e75fc5a87fe58b2e2a7d59ebb78f1d71473e286dd932c1431ee00",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/amp_mlp/amp_rsl_rl.py",
+      "sha256": "ec3074a4bc381f34be1744a3ecf61ac43306bc08f3af0c0d7394cd4c45a26fda",
+      "source_sha256": "ec3074a4bc381f34be1744a3ecf61ac43306bc08f3af0c0d7394cd4c45a26fda",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/amp_mlp/numerical_diagnostics.py",
+      "sha256": "9a70f2e84d49625ab93a8b4b380b461bfeafc6059fee151cf4831195bb67c1f2",
+      "source_sha256": "9a70f2e84d49625ab93a8b4b380b461bfeafc6059fee151cf4831195bb67c1f2",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/__init__.py",
+      "sha256": "372d8826026b2a6fddd67de0a8345b86aa5fd909ae6235111bb29424845cb044",
+      "source_sha256": "372d8826026b2a6fddd67de0a8345b86aa5fd909ae6235111bb29424845cb044",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/airtime.py",
+      "sha256": "95bac954d16cb7228ba7dffc1165302454a3777c79a15aea02d12bfdcf719235",
+      "source_sha256": "95bac954d16cb7228ba7dffc1165302454a3777c79a15aea02d12bfdcf719235",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_contract.py",
+      "sha256": "6317ad4d2c5f29b7bfd075abc9f6362fe79c658ab820c15e4183390a15f4bad4",
+      "source_sha256": "6317ad4d2c5f29b7bfd075abc9f6362fe79c658ab820c15e4183390a15f4bad4",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_motion.py",
+      "sha256": "7b0350ab1607ce1e803725d0a3d6327c7e0fec7509bb89613d30d3074f3d2313",
+      "source_sha256": "7b0350ab1607ce1e803725d0a3d6327c7e0fec7509bb89613d30d3074f3d2313",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_reset.py",
+      "sha256": "9477f4719c8076e7ef2da4cd6820077980b246d76c3c9f4818ac6c76ada9d49b",
+      "source_sha256": "9477f4719c8076e7ef2da4cd6820077980b246d76c3c9f4818ac6c76ada9d49b",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_reward_config.py",
+      "sha256": "d8e07f49f4a684ee02976c3e558ff57f2f0dcb53fb769a6cd328bc266566d671",
+      "source_sha256": "d8e07f49f4a684ee02976c3e558ff57f2f0dcb53fb769a6cd328bc266566d671",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_rsl_rl.py",
+      "sha256": "f32d0fd1f03d18e14c018be210b75e8bcf04863a3167dccdbf46e31a5a69c80e",
+      "source_sha256": "f32d0fd1f03d18e14c018be210b75e8bcf04863a3167dccdbf46e31a5a69c80e",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/amp_style.py",
+      "sha256": "b6e258676fc7c948702464948065b58b22325bbec97df9fbbc5de824eddba390",
+      "source_sha256": "b6e258676fc7c948702464948065b58b22325bbec97df9fbbc5de824eddba390",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/checkpoint.py",
+      "sha256": "fe5ff663ab847a6aae8acb5509628a70caf9bae5ff75741daed74d87fa37f5c2",
+      "source_sha256": "fe5ff663ab847a6aae8acb5509628a70caf9bae5ff75741daed74d87fa37f5c2",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/command_input.py",
+      "sha256": "5fb7e92b7daf33d3f7577ddaa7eda9c27423f0fac2cb57eadf5eb650a2e41467",
+      "source_sha256": "5fb7e92b7daf33d3f7577ddaa7eda9c27423f0fac2cb57eadf5eb650a2e41467",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/contact_slip.py",
+      "sha256": "41883d020e3bfccf7725dadd496357c1d3922978aea9aa12d55ea53471da6ccd",
+      "source_sha256": "41883d020e3bfccf7725dadd496357c1d3922978aea9aa12d55ea53471da6ccd",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/contact_termination.py",
+      "sha256": "3041fa686702c1d041b96089d37fcd79b9c9ae03606ecb55864d7f863aabb948",
+      "source_sha256": "3041fa686702c1d041b96089d37fcd79b9c9ae03606ecb55864d7f863aabb948",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/evaluation_metrics.py",
+      "sha256": "5bc219c1065c68b4c7cd13f26264c197774e494d790e3ecb1f82bb398cf0d4f9",
+      "source_sha256": "5bc219c1065c68b4c7cd13f26264c197774e494d790e3ecb1f82bb398cf0d4f9",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/history_buffer.py",
+      "sha256": "c5ff3c1eed8e406f2446753354aef2e2f88b38267d7af8e8bef5f6c1b81f1290",
+      "source_sha256": "c5ff3c1eed8e406f2446753354aef2e2f88b38267d7af8e8bef5f6c1b81f1290",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/model.py",
+      "sha256": "696a783c7b353c4023e35e0c76670b6d57764ec1b9b6f36f69823a9096a217e5",
+      "source_sha256": "696a783c7b353c4023e35e0c76670b6d57764ec1b9b6f36f69823a9096a217e5",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_amp_dataset.py",
+      "sha256": "a9b52da25463ecd34415f9802bc18afb42d225f322a05cb8bf7b0bffb1595a69",
+      "source_sha256": "a9b52da25463ecd34415f9802bc18afb42d225f322a05cb8bf7b0bffb1595a69",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_amp_merge.py",
+      "sha256": "e38862a6528d90436be3cd9e92dbdbbe2213dbfe7dfab2a28c0a68c1e9c325aa",
+      "source_sha256": "e38862a6528d90436be3cd9e92dbdbbe2213dbfe7dfab2a28c0a68c1e9c325aa",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_amp_mujoco.py",
+      "sha256": "365b3bc1afbe513bed4e4c530ead36c42001883450ce4d87d017a7ce3d033647",
+      "source_sha256": "365b3bc1afbe513bed4e4c530ead36c42001883450ce4d87d017a7ce3d033647",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_amp_replay.py",
+      "sha256": "521d5be104beb615edb7cdaff33a66cd67feee52c679f4a65bce2b0a0adcc6c6",
+      "source_sha256": "521d5be104beb615edb7cdaff33a66cd67feee52c679f4a65bce2b0a0adcc6c6",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_motion_collection.py",
+      "sha256": "b2423c646382bab94e6259dd2325464d1560985f414fe0849e66b81a7f31b627",
+      "source_sha256": "b2423c646382bab94e6259dd2325464d1560985f414fe0849e66b81a7f31b627",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/mpc_trace.py",
+      "sha256": "8ef647c1a4bbf1dbf7e23fdc0de4d2664eb1ae055fab24f177d5fe8c2dfa67f8",
+      "source_sha256": "8ef647c1a4bbf1dbf7e23fdc0de4d2664eb1ae055fab24f177d5fe8c2dfa67f8",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/privileged_checkpoint.py",
+      "sha256": "1390922c2e03f3dbb878d467da5a876a48d1d2abe4cecae729057199c7133b29",
+      "source_sha256": "1390922c2e03f3dbb878d467da5a876a48d1d2abe4cecae729057199c7133b29",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/privileged_observations.py",
+      "sha256": "7b9b9e275034ae955f57f3b7c64a207b895934da0e2a5452a7a9cb04c75f3cfe",
+      "source_sha256": "7b9b9e275034ae955f57f3b7c64a207b895934da0e2a5452a7a9cb04c75f3cfe",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/rough_terrain.py",
+      "sha256": "b9c2d60057d96998264d4d621ceccea4bd660990630f54d7ef588666384b7b16",
+      "source_sha256": "b9c2d60057d96998264d4d621ceccea4bd660990630f54d7ef588666384b7b16",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/rsl_rl.py",
+      "sha256": "2ce7a550bf45a5b357363ad64c843b505f3ede4fe4c3fea5142e786d127360df",
+      "source_sha256": "2ce7a550bf45a5b357363ad64c843b505f3ede4fe4c3fea5142e786d127360df",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/runner.py",
+      "sha256": "d4077e6b6f30e1f388dcdc4fc9b8eec281adaf2add73a483460d40b288d7e2a1",
+      "source_sha256": "d4077e6b6f30e1f388dcdc4fc9b8eec281adaf2add73a483460d40b288d7e2a1",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/storage.py",
+      "sha256": "07ea931d284866e3015662075da0a8def1334216dfa4dc6fb8e2ecad793fba1e",
+      "source_sha256": "07ea931d284866e3015662075da0a8def1334216dfa4dc6fb8e2ecad793fba1e",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/terrain_posture.py",
+      "sha256": "2df8fbb29f70bced8e6fe3b9e2c50a186fcf8d3d1d88e33541bc7f3164838009",
+      "source_sha256": "2df8fbb29f70bced8e6fe3b9e2c50a186fcf8d3d1d88e33541bc7f3164838009",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/terrain_presets.py",
+      "sha256": "1c0c02cfa81cbb827b1bde77f94234b10c186836784208d71e3b5b875cbd8e01",
+      "source_sha256": "1c0c02cfa81cbb827b1bde77f94234b10c186836784208d71e3b5b875cbd8e01",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/terrain_progress.py",
+      "sha256": "da54dd842a3de4987f56dfdef4b4cd9b086bda74d06a2c1f38aaed5a4b70c377",
+      "source_sha256": "da54dd842a3de4987f56dfdef4b4cd9b086bda74d06a2c1f38aaed5a4b70c377",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/terrain_training_monitor.py",
+      "sha256": "a190806b2082e706c601d4b90b71dfc12f2c8a6a21d3d3945ebc64b83a475765",
+      "source_sha256": "a190806b2082e706c601d4b90b71dfc12f2c8a6a21d3d3945ebc64b83a475765",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/training_diagnostics.py",
+      "sha256": "50cc6e73a977e6cd9ad2a29d1dbb6d5a3ddfa2a22251f63f0958d1c97ec92a3e",
+      "source_sha256": "50cc6e73a977e6cd9ad2a29d1dbb6d5a3ddfa2a22251f63f0958d1c97ec92a3e",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/dreamwaq/windows_keyboard.py",
+      "sha256": "b70b7d3447a2591a7e2ab172623ce3dd5ebbad475feb6e3da63b3db1175fb0e9",
+      "source_sha256": "b70b7d3447a2591a7e2ab172623ce3dd5ebbad475feb6e3da63b3db1175fb0e9",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/gogo2/__init__.py",
+      "sha256": "c4f4ec108c4506d6c0d217f9732a04fbdc7ba96f5f0383752b6e48b0a99afc76",
+      "status": "added"
+    },
+    {
+      "path": "gogo_learn/gogo2/asset_contract.py",
+      "sha256": "604e12526c1960b2e1ab6f3a1c1c2ad7e5152cf56748ff307da1f94c4aef2255",
+      "status": "added"
+    },
+    {
+      "path": "gogo_learn/joint_recording.py",
+      "sha256": "baaae8b1602d0bbc44e6ede86be7fecd02f5cfa7abedb8f421be03f26934e9ab",
+      "source_sha256": "baaae8b1602d0bbc44e6ede86be7fecd02f5cfa7abedb8f421be03f26934e9ab",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/mjcf.py",
+      "sha256": "142eb5c0232cf83b7f1ca152d12fe741cadeed7e312bdfd541c826e8c89ed8ff",
+      "source_sha256": "142eb5c0232cf83b7f1ca152d12fe741cadeed7e312bdfd541c826e8c89ed8ff",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/position_controller.py",
+      "sha256": "292a55845bc716a4eabe215cdfdf558c82396d5ee38b911facb9daf4e0369932",
+      "source_sha256": "292a55845bc716a4eabe215cdfdf558c82396d5ee38b911facb9daf4e0369932",
+      "status": "copied"
+    },
+    {
+      "path": "gogo_learn/urdf.py",
+      "sha256": "3f0fff28f1cd404a08a92bf01fab09c361407e1b234ad766805b76bbbe0a922b",
+      "source_sha256": "3f0fff28f1cd404a08a92bf01fab09c361407e1b234ad766805b76bbbe0a922b",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/__init__.py",
+      "sha256": "6a4bb5700edae446a0ddd9d77206ec95a90ea932ff82b08dbd9fa5ba43816b48",
+      "source_sha256": "6a4bb5700edae446a0ddd9d77206ec95a90ea932ff82b08dbd9fa5ba43816b48",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/__init__.py",
+      "sha256": "1c71add6744d894167c1fe0b26d8d601891a86f2e12306d45f5e5c9abb5cc8bb",
+      "source_sha256": "1c71add6744d894167c1fe0b26d8d601891a86f2e12306d45f5e5c9abb5cc8bb",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/actuators/__init__.py",
+      "sha256": "1c4426de2502c9a9bbc748f43ecafd9f1944bf485c4f9c830489fc9d4c4b9f32",
+      "source_sha256": "1c4426de2502c9a9bbc748f43ecafd9f1944bf485c4f9c830489fc9d4c4b9f32",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/actuators/servo.py",
+      "sha256": "5e888a4622d2e4709a0f3d9e39e35aca0834a74a38ddf8e2e2e9a1d02c963435",
+      "source_sha256": "5e888a4622d2e4709a0f3d9e39e35aca0834a74a38ddf8e2e2e9a1d02c963435",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/agents/__init__.py",
+      "sha256": "c148aee02637f407629bd899a975aa4c92c171ef5e264d60f14e883ecc1c9319",
+      "source_sha256": "c148aee02637f407629bd899a975aa4c92c171ef5e264d60f14e883ecc1c9319",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/agents/rsl_rl_ppo_cfg.py",
+      "sha256": "6f46e2bde6ac10c593c09e870ad6dfe595159997e24ddfd292d11093144548ac",
+      "source_sha256": "6f46e2bde6ac10c593c09e870ad6dfe595159997e24ddfd292d11093144548ac",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/bounded_rough_env_cfg.py",
+      "sha256": "879c15f2374c93f13049602c67722924daf464b76b43a6fefdb39097c47c522d",
+      "source_sha256": "879c15f2374c93f13049602c67722924daf464b76b43a6fefdb39097c47c522d",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/categorical_velocity_command.py",
+      "sha256": "bb241b997eebdd951a70e1d30392991e3a342bc1a2ab7cc36796615c60d19369",
+      "source_sha256": "bb241b997eebdd951a70e1d30392991e3a342bc1a2ab7cc36796615c60d19369",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/curriculum_rough_terrain.py",
+      "sha256": "c403a515b326816cf4e0fa6fe4e95a7e7c4cc90a89f468988b1f73ff3573f9c9",
+      "source_sha256": "c403a515b326816cf4e0fa6fe4e95a7e7c4cc90a89f468988b1f73ff3573f9c9",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/env_cfg.py",
+      "sha256": "b9cdb8cec03291d0a16a6a3d4c24a76c09b2c850d4fd92e1b3ff36c566204722",
+      "source_sha256": "b9cdb8cec03291d0a16a6a3d4c24a76c09b2c850d4fd92e1b3ff36c566204722",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/envs.py",
+      "sha256": "c348de45e8489d0ad300e3cdba901f34b34b944bb9e8c181561b8c613877a3e4",
+      "source_sha256": "c348de45e8489d0ad300e3cdba901f34b34b944bb9e8c181561b8c613877a3e4",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/go2_motor_zero_offset.py",
+      "sha256": "015191326372d70025cc9edfc29a3e08b703310eddc946efda664daf25f7268c",
+      "source_sha256": "015191326372d70025cc9edfc29a3e08b703310eddc946efda664daf25f7268c",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/go2_zero_offset_trial_env_cfg.py",
+      "sha256": "d0c629fbc2e71e9ecb91ed75388f93b5ed6e72d961ecaf90417cb6c88eddec2f",
+      "source_sha256": "d0c629fbc2e71e9ecb91ed75388f93b5ed6e72d961ecaf90417cb6c88eddec2f",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/mdp.py",
+      "sha256": "66b055a99264ad10d241e82aea84f2194eeae0694f1a4d4691654bb60f73de07",
+      "source_sha256": "66b055a99264ad10d241e82aea84f2194eeae0694f1a4d4691654bb60f73de07",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_actuator_cfg.py",
+      "sha256": "44a5800fcaf9bbf826c84471221e0aed6e4cbc68e3132fc50e2ce407154c0dd7",
+      "source_sha256": "44a5800fcaf9bbf826c84471221e0aed6e4cbc68e3132fc50e2ce407154c0dd7",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_dreamwaq_amp_env_cfg.py",
+      "sha256": "6fb8b34c571d88d8e47a91b7a1f0414aeb56af4291099bd1884127175ba56148",
+      "source_sha256": "6fb8b34c571d88d8e47a91b7a1f0414aeb56af4291099bd1884127175ba56148",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_dreamwaq_env_cfg.py",
+      "sha256": "4c5ab70937423784f8a0fb2ad19bc3b8a37f2516ff3cf8d86a7e165c9ac235f6",
+      "source_sha256": "4c5ab70937423784f8a0fb2ad19bc3b8a37f2516ff3cf8d86a7e165c9ac235f6",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_dreamwaq_minimal_env_cfg.py",
+      "sha256": "146fbbdd7b2b894ad80906fe82135f401fa914c3f5686c1cc400719fbaaa4777",
+      "source_sha256": "146fbbdd7b2b894ad80906fe82135f401fa914c3f5686c1cc400719fbaaa4777",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_dreamwaq_mixed_terrain_env_cfg.py",
+      "sha256": "5ee23c7b135b1d1711edf2c791c49e0667a181e2e5601555b3deb92bb023d776",
+      "source_sha256": "5ee23c7b135b1d1711edf2c791c49e0667a181e2e5601555b3deb92bb023d776",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_dreamwaq_reference_env_cfg.py",
+      "sha256": "4f7a6fce31134539ef0d5f7e9e7d636d32bd3352059d758bf56f8134cc25689b",
+      "source_sha256": "4f7a6fce31134539ef0d5f7e9e7d636d32bd3352059d758bf56f8134cc25689b",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_manifest_actuator_cfg.py",
+      "sha256": "c63f851d74a770a5e56b165633f2486cfd57bd60049ffe60e519848f8d97d46a",
+      "source_sha256": "c63f851d74a770a5e56b165633f2486cfd57bd60049ffe60e519848f8d97d46a",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/pace_torque_reporting.py",
+      "sha256": "1db4040580256ff22ad23eb8df7917980e7ac64a14f7873789bb16d6b9077fd7",
+      "source_sha256": "1db4040580256ff22ad23eb8df7917980e7ac64a14f7873789bb16d6b9077fd7",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/privileged_critic_env_cfg.py",
+      "sha256": "ff95175e9c3023803ebf49fd458bfb5a5ace72c34b23985010be0d37590639da",
+      "source_sha256": "ff95175e9c3023803ebf49fd458bfb5a5ace72c34b23985010be0d37590639da",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/README.md",
+      "sha256": "3fb68c916a3b66a8d1cdcb2b43a4c0137b2f505bb1c59f0c835fc992002b20e1",
+      "source_sha256": "3fb68c916a3b66a8d1cdcb2b43a4c0137b2f505bb1c59f0c835fc992002b20e1",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/stair_terrain.py",
+      "sha256": "ccf4076886fd2407d6d74992d17ad6d230a5b7dc7f1c9dc4ad0aaa9f484a4074",
+      "source_sha256": "ccf4076886fd2407d6d74992d17ad6d230a5b7dc7f1c9dc4ad0aaa9f484a4074",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/terrain_posture_cfg.py",
+      "sha256": "8183b6ae79cd7b8a061981de2373bda28ec587f165ed08f52d6af19062ada6e5",
+      "source_sha256": "8183b6ae79cd7b8a061981de2373bda28ec587f165ed08f52d6af19062ada6e5",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/terrain_recovery_env_cfg.py",
+      "sha256": "dfcdc251b3440e5a71d5bd3e4f9e92cef9cc8a6ba290d253cd0c740f03733e4d",
+      "source_sha256": "dfcdc251b3440e5a71d5bd3e4f9e92cef9cc8a6ba290d253cd0c740f03733e4d",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/terrain_traversal_command.py",
+      "sha256": "5c1ab71024021fe35b57cbadb5fa0d5fcb1a3a3dbc6d5d2e73239e5eaac73b07",
+      "source_sha256": "5c1ab71024021fe35b57cbadb5fa0d5fcb1a3a3dbc6d5d2e73239e5eaac73b07",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/variable_tread_env_cfg.py",
+      "sha256": "74643d550cc10827fda2a6935d7db8a05c21f4d8114de482b411ffa099057c89",
+      "source_sha256": "74643d550cc10827fda2a6935d7db8a05c21f4d8114de482b411ffa099057c89",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/variable_tread_terrain.py",
+      "sha256": "c0cafdd994d3ce4556fc64144c484ab1b60ef7617aa1532d17e4a97e247e69f7",
+      "source_sha256": "c0cafdd994d3ce4556fc64144c484ab1b60ef7617aa1532d17e4a97e247e69f7",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/velocity_command_curriculum.py",
+      "sha256": "dbdb85842047deaf2eaa178d943fcfcefd861244c78a040e2ec7c045df344e0f",
+      "source_sha256": "dbdb85842047deaf2eaa178d943fcfcefd861244c78a040e2ec7c045df344e0f",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/a1_locomotion/velocity_command_sampling.py",
+      "sha256": "6a2d87ddc8e0ee6097452a1402800d1558894f4508591f1e8e47135c4414d1b2",
+      "source_sha256": "6a2d87ddc8e0ee6097452a1402800d1558894f4508591f1e8e47135c4414d1b2",
+      "status": "copied"
+    },
+    {
+      "path": "isaaclab_ext/gogo2_locomotion/__init__.py",
+      "sha256": "c2bfb55cf569fcaed8decdea3b6306929187eb25d0ed7b807d07a7375b85a64b",
+      "status": "added"
+    },
+    {
+      "path": "isaaclab_ext/gogo2_locomotion/env_cfg.py",
+      "sha256": "fc66a7f20e513437e564b14cc77fa2310da4fbed9e84da80042ea6d33374cb3c",
+      "status": "added"
+    },
+    {
+      "path": "isaaclab_ext/gogo2_locomotion/robot_cfg.py",
+      "sha256": "c21cb0e4c2034c6150cd794b619fd28d0d8c2b9b70bbc5c86f823ca178f3ce40",
+      "status": "added"
+    },
+    {
+      "path": "model_inference_gui.py",
+      "sha256": "1ea64df6cb828ea487148a0d23440c709731b4c8a6471533547dd8f894ea2260",
+      "source_sha256": "1ea64df6cb828ea487148a0d23440c709731b4c8a6471533547dd8f894ea2260",
+      "status": "copied"
+    },
+    {
+      "path": "README.md",
+      "sha256": "59710fb2952cd66edc0e95c41cdc33aaf211e359f02e7d9f11fab1a7425ac61a",
+      "source_sha256": "ad7bea0c1024f26932c5ffc157baae7a5bc9b0d89413327784528c4174b51c15",
+      "status": "adapted"
+    },
+    {
+      "path": "runtime_control.ps1",
+      "sha256": "41cc236408eaee48fc26a35f578b5d17d7a6b2612fca26ede376936c9d5af5d6",
+      "source_sha256": "41cc236408eaee48fc26a35f578b5d17d7a6b2612fca26ede376936c9d5af5d6",
+      "status": "copied"
+    },
+    {
+      "path": "tests/pace_test_app.py",
+      "sha256": "87eb586a59a90515d9c0443157a08b467397701a6ccd2601fda4540de18c8e25",
+      "source_sha256": "87eb586a59a90515d9c0443157a08b467397701a6ccd2601fda4540de18c8e25",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_a1_interface.py",
+      "sha256": "ea87d90008ae3c9ee75bf143610839c9dbaec9aeea761e8af559731d6a9ea75e",
+      "source_sha256": "ea87d90008ae3c9ee75bf143610839c9dbaec9aeea761e8af559731d6a9ea75e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_a1_pace_dreamwaq_env_cfg.py",
+      "sha256": "b4a0060d139cbf0dcd45a6308854be4a5142bf831a37a8e26f28a5542227c963",
+      "source_sha256": "b4a0060d139cbf0dcd45a6308854be4a5142bf831a37a8e26f28a5542227c963",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_a1_pace_dreamwaq_manifest.py",
+      "sha256": "4605d2f6dc1fc732bd8ca3578d61ccf1fda8bfb197ee7dc41ef913d7f7538c4d",
+      "source_sha256": "4605d2f6dc1fc732bd8ca3578d61ccf1fda8bfb197ee7dc41ef913d7f7538c4d",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_checkpoint_audit.py",
+      "sha256": "09e66de837b23623e147c6f333c78d7ca48993f1cd34706cc8bfe636f2e1d641",
+      "source_sha256": "09e66de837b23623e147c6f333c78d7ca48993f1cd34706cc8bfe636f2e1d641",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_deployment_contract.py",
+      "sha256": "a3617cb7de9dd5e2c027b95ef03412cffe2e3f7598b5211692423d4d8697b660",
+      "source_sha256": "a3617cb7de9dd5e2c027b95ef03412cffe2e3f7598b5211692423d4d8697b660",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_enable_switch.py",
+      "sha256": "a2d4a83250a575996fc168313738e0b1e73a85e67106a591d3cf544bd16ed45e",
+      "source_sha256": "a2d4a83250a575996fc168313738e0b1e73a85e67106a591d3cf544bd16ed45e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_env_lifecycle.py",
+      "sha256": "734d18f2115a85d14ddc9dd67c64fd1bc8ac3b7d813bc01e8e7b44d0d3e1f4ca",
+      "source_sha256": "734d18f2115a85d14ddc9dd67c64fd1bc8ac3b7d813bc01e8e7b44d0d3e1f4ca",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_expert_reset_application.py",
+      "sha256": "f300bd9890a512faae3ee3d81b337b127ae4c4e9e2847c57d5bd79780fb83ffe",
+      "source_sha256": "f300bd9890a512faae3ee3d81b337b127ae4c4e9e2847c57d5bd79780fb83ffe",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_flat_training_launcher.py",
+      "sha256": "5658aa6abebc08ba85c9f94dbbf3c8265e86f17a988590b42c285e799891437e",
+      "source_sha256": "5658aa6abebc08ba85c9f94dbbf3c8265e86f17a988590b42c285e799891437e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_mlp_numerical_diagnostics.py",
+      "sha256": "a62777bafe06da696c6848c7801830faade3cb0424c8f4af6988a31fcf273d5b",
+      "source_sha256": "a62777bafe06da696c6848c7801830faade3cb0424c8f4af6988a31fcf273d5b",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_mlp_path.py",
+      "sha256": "0950e9ffe11f04805c693be265c01a944fa95ce3d4698f966fbabfafd5e42aa1",
+      "source_sha256": "0950e9ffe11f04805c693be265c01a944fa95ce3d4698f966fbabfafd5e42aa1",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_motion_dataset.py",
+      "sha256": "d6b1412fb803a9e8789c089fc44790ae8e388c09ac8ee13667b1cfeef2dbf1c3",
+      "source_sha256": "d6b1412fb803a9e8789c089fc44790ae8e388c09ac8ee13667b1cfeef2dbf1c3",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_motion_replay_metrics.py",
+      "sha256": "3e29f7f01298fdb7bb90339ad3e168275964e996cabd3f2f6ec08dfbae253d0d",
+      "source_sha256": "3e29f7f01298fdb7bb90339ad3e168275964e996cabd3f2f6ec08dfbae253d0d",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_normalizer_regression.py",
+      "sha256": "31c06922bf6878f68d6279aeb8bcda9be04eb2ded177e0d4af99214184f032ec",
+      "source_sha256": "31c06922bf6878f68d6279aeb8bcda9be04eb2ded177e0d4af99214184f032ec",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_reference_algorithm.py",
+      "sha256": "2fce7c332198f4f8c09da18a8e18ef6553bbfd34e9e982a055b92f0df02252a0",
+      "source_sha256": "2fce7c332198f4f8c09da18a8e18ef6553bbfd34e9e982a055b92f0df02252a0",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_reference_contract.py",
+      "sha256": "6986f2a66cb04731a4ddc3a93499af40686d11ebf860d4dd35fea79171f5d8a9",
+      "source_sha256": "6986f2a66cb04731a4ddc3a93499af40686d11ebf860d4dd35fea79171f5d8a9",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_reference_discriminator.py",
+      "sha256": "2184bf25f2c491e353d45d3d5e6dad213ca7209593adca5bb57c73029ab000e5",
+      "source_sha256": "2184bf25f2c491e353d45d3d5e6dad213ca7209593adca5bb57c73029ab000e5",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_reference_runner_contract.py",
+      "sha256": "4d03618db38ef74e620779a11a830d0b95265e1622d3a6289955d0d475806b73",
+      "source_sha256": "4d03618db38ef74e620779a11a830d0b95265e1622d3a6289955d0d475806b73",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_reward_profiles.py",
+      "sha256": "50d387f22280d29abff4169e0e95a5be3c1c42b6a7c860f2a6f80bc52598c2fe",
+      "source_sha256": "50d387f22280d29abff4169e0e95a5be3c1c42b6a7c860f2a6f80bc52598c2fe",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_runtime_smoke_contract.py",
+      "sha256": "c677746165a852df86fbc5a8ae7a1a32ebc3b5c59b599c3235276b09165edc0f",
+      "source_sha256": "c677746165a852df86fbc5a8ae7a1a32ebc3b5c59b599c3235276b09165edc0f",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_shared_height.py",
+      "sha256": "6fca080f710a91af6b7a106f05b65a0af52671949fe44db89ec439858825a9b4",
+      "source_sha256": "6fca080f710a91af6b7a106f05b65a0af52671949fe44db89ec439858825a9b4",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_terminal_contract.py",
+      "sha256": "5a5f8ff74fbafcdf74e937ce006c59f047925c6402c800eac5c2110c0666e4cc",
+      "source_sha256": "5a5f8ff74fbafcdf74e937ce006c59f047925c6402c800eac5c2110c0666e4cc",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_terrain_curriculum_reset.py",
+      "sha256": "273a4af98a05b08b596ef419fbf16453456bf2ae9d55618c72d73e6aee711a65",
+      "source_sha256": "273a4af98a05b08b596ef419fbf16453456bf2ae9d55618c72d73e6aee711a65",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_amp_terrain_reset_command_contract.py",
+      "sha256": "7caa81b54ab0c021af161da8d90aef4a41754a03907cbeb66f158dce5f2d74c1",
+      "source_sha256": "7caa81b54ab0c021af161da8d90aef4a41754a03907cbeb66f158dce5f2d74c1",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_anisotropic_velocity_tracking.py",
+      "sha256": "bb454c6b8ff80aa9d7b9a2644ab95724983a8670856bb86fc9f40763d2463b1c",
+      "source_sha256": "bb454c6b8ff80aa9d7b9a2644ab95724983a8670856bb86fc9f40763d2463b1c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_bounded_rough_task_cfg.py",
+      "sha256": "a7895927c17afc383ca85d15c99528c1b7606f440dc10c2d2e382f9f5cc55da8",
+      "source_sha256": "a7895927c17afc383ca85d15c99528c1b7606f440dc10c2d2e382f9f5cc55da8",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_categorical_velocity_command.py",
+      "sha256": "db99d745fc7ef6032be4bbacfcc09cf8d2e5d1657e38d5720ffa4a53b2c42579",
+      "source_sha256": "db99d745fc7ef6032be4bbacfcc09cf8d2e5d1657e38d5720ffa4a53b2c42579",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_cenet_clean_target.py",
+      "sha256": "24002f44f65917877f1b2c22011ff04c51feafd35126ecd112e0099282a2f2ff",
+      "source_sha256": "24002f44f65917877f1b2c22011ff04c51feafd35126ecd112e0099282a2f2ff",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_contact_slip.py",
+      "sha256": "1c1454fc611ffa72b58df5171c86a6216ec8c5ed4d8a24c05dae3631f1e7790e",
+      "source_sha256": "1c1454fc611ffa72b58df5171c86a6216ec8c5ed4d8a24c05dae3631f1e7790e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_curriculum_rough_terrain.py",
+      "sha256": "f6bd1e37d0e48c1711f8f216f26296d11ad697af179c7066cb2a014ff99faaac",
+      "source_sha256": "f6bd1e37d0e48c1711f8f216f26296d11ad697af179c7066cb2a014ff99faaac",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_amp.py",
+      "sha256": "76bdaabcb35f46cc8d21c8aed4bf4a31b147055c04b53b205b402ee9695a1dcf",
+      "source_sha256": "76bdaabcb35f46cc8d21c8aed4bf4a31b147055c04b53b205b402ee9695a1dcf",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_amp_cfg.py",
+      "sha256": "0f243d56ffdfc9bd17e52bf126ca1749f6101d20293b8207a558cf8136eafd58",
+      "source_sha256": "0f243d56ffdfc9bd17e52bf126ca1749f6101d20293b8207a558cf8136eafd58",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_amp_training_regressions.py",
+      "sha256": "c5428c31d7801d502ddf888fb9a650a1a6b2aec68e058c6f3185ed987d53ba04",
+      "source_sha256": "c5428c31d7801d502ddf888fb9a650a1a6b2aec68e058c6f3185ed987d53ba04",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_capability_benchmark.py",
+      "sha256": "e9adfdd7b11411b0b0a27ffcffb17542fab9bf8ec5eb598e11fd46b9ef31a5d9",
+      "source_sha256": "e9adfdd7b11411b0b0a27ffcffb17542fab9bf8ec5eb598e11fd46b9ef31a5d9",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_checkpoint_history.py",
+      "sha256": "7a97bd521b73773d3d2806029adeca1f22801c4aea9db846e15c29f396d647f8",
+      "source_sha256": "7a97bd521b73773d3d2806029adeca1f22801c4aea9db846e15c29f396d647f8",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_evaluation_commands.py",
+      "sha256": "65f0e83ff6100bdfcfabb845e9066086c93d8f0d1c2e310a1bac3de5893152fe",
+      "source_sha256": "65f0e83ff6100bdfcfabb845e9066086c93d8f0d1c2e310a1bac3de5893152fe",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_evaluation_metrics.py",
+      "sha256": "ae3e792c04a7408f41c7045fe7c106359669c1216aad505161421ad21a0ec06b",
+      "source_sha256": "ae3e792c04a7408f41c7045fe7c106359669c1216aad505161421ad21a0ec06b",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_gait_contact_metrics.py",
+      "sha256": "5d5300c4e5bc0ef2ef1c25b00dcf226f7bc28cbd901afe680b214999ef9e98f4",
+      "source_sha256": "5d5300c4e5bc0ef2ef1c25b00dcf226f7bc28cbd901afe680b214999ef9e98f4",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_gui_controls.py",
+      "sha256": "2414147fc08236574eda6e5d539723d958713cec96a85bb52b8ed2ad984d9a5f",
+      "source_sha256": "2414147fc08236574eda6e5d539723d958713cec96a85bb52b8ed2ad984d9a5f",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_gui_launcher.py",
+      "sha256": "c2eaefc6815ff197bbd89e0d76ae2bb1ace556fc73735392520ff28bf07c5d97",
+      "source_sha256": "c2eaefc6815ff197bbd89e0d76ae2bb1ace556fc73735392520ff28bf07c5d97",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_heading_inference.py",
+      "sha256": "a0fd1c47edb5ed60647e58c18d43a77e4809807be582ed7779f8c9e828b618e9",
+      "source_sha256": "a0fd1c47edb5ed60647e58c18d43a77e4809807be582ed7779f8c9e828b618e9",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_minimal_from_scratch_cfg.py",
+      "sha256": "28398c1b06acc85bdb770b1a2c704c10ae8f732be98859f748e5cb9b8ac360ed",
+      "source_sha256": "28398c1b06acc85bdb770b1a2c704c10ae8f732be98859f748e5cb9b8ac360ed",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_mixed_terrain.py",
+      "sha256": "e42239bcc7d4d302f242b7ad93e6255ca59a370d3be91625a701fecf957f7ec7",
+      "source_sha256": "e42239bcc7d4d302f242b7ad93e6255ca59a370d3be91625a701fecf957f7ec7",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_model.py",
+      "sha256": "fb678ae19a2592f34351c3d2f20dac6b727ad3c23e4a0f1bace7cbcc7e50559c",
+      "source_sha256": "fb678ae19a2592f34351c3d2f20dac6b727ad3c23e4a0f1bace7cbcc7e50559c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_reference_cfg.py",
+      "sha256": "5deab4bcd46b281976c2a64b8e561b7183dd9a8467c042dd3ed48f039b631785",
+      "source_sha256": "5deab4bcd46b281976c2a64b8e561b7183dd9a8467c042dd3ed48f039b631785",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_dreamwaq_wasd_launcher_device.py",
+      "sha256": "4036431c218dad5bf8151682d7c3a6891de4aa19a4e2118943b6ecf7ff66d51b",
+      "source_sha256": "4036431c218dad5bf8151682d7c3a6891de4aa19a4e2118943b6ecf7ff66d51b",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_global_yaw_hold_reward.py",
+      "sha256": "16f1d5070770dadb74f36b4f5bf9fd67a63071bc319ae3d3fa53e6d20074d4eb",
+      "source_sha256": "16f1d5070770dadb74f36b4f5bf9fd67a63071bc319ae3d3fa53e6d20074d4eb",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_go2_motor_zero_offset.py",
+      "sha256": "c1bd4d31dc8b82bc370b13bc1dda37fb0f7a2848ec7c5551cd5a1ff97f679e66",
+      "source_sha256": "c1bd4d31dc8b82bc370b13bc1dda37fb0f7a2848ec7c5551cd5a1ff97f679e66",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_go2_zero_offset_trial_cfg.py",
+      "sha256": "c07a5a4fc04bf24c88d77d20f88a4659a04eaf0d17b046c922397505e6908f4e",
+      "source_sha256": "c07a5a4fc04bf24c88d77d20f88a4659a04eaf0d17b046c922397505e6908f4e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_gogo2_asset.py",
+      "sha256": "63935a9919d59425d8f65117e7fda3fac385b6033667b23e1c2cbc5fe8929be8",
+      "status": "added"
+    },
+    {
+      "path": "tests/test_heading_velocity_command.py",
+      "sha256": "7359769619aaabd160196106300ca57c2a4f5fbe19882d8363c4c29838e05ba4",
+      "source_sha256": "7359769619aaabd160196106300ca57c2a4f5fbe19882d8363c4c29838e05ba4",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_history_buffer.py",
+      "sha256": "2da49732cae878062fabaa206b156581b33580eadb5a285ec17de18d35832e90",
+      "source_sha256": "2da49732cae878062fabaa206b156581b33580eadb5a285ec17de18d35832e90",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_inference_heading.py",
+      "sha256": "794a215a168dd5ccb76aac09bc0a4eda635f799e7f9268a7b7151b2fde39e49c",
+      "source_sha256": "794a215a168dd5ccb76aac09bc0a4eda635f799e7f9268a7b7151b2fde39e49c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_joint_recording.py",
+      "sha256": "59108e812282cef6304203ae73b41fa765111318336950c3f2a6c79620a3284f",
+      "source_sha256": "59108e812282cef6304203ae73b41fa765111318336950c3f2a6c79620a3284f",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_amp_csv_contract.py",
+      "sha256": "df2de52a2995ed40ea7474a8cd3148f61f54576d11b0328ba6f79cf6fc2c2c2c",
+      "source_sha256": "df2de52a2995ed40ea7474a8cd3148f61f54576d11b0328ba6f79cf6fc2c2c2c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_amp_dataset_merge.py",
+      "sha256": "4e4c53bbe4a4b1f854eb80c8da3bf1dc92b41b99a751ce9ff255338ad402b9e3",
+      "source_sha256": "4e4c53bbe4a4b1f854eb80c8da3bf1dc92b41b99a751ce9ff255338ad402b9e3",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_amp_dreamwaq_compat.py",
+      "sha256": "486dfc153e48b959cd95a14f06f0c4f450139bd7e60c70561d08a782611c0401",
+      "source_sha256": "486dfc153e48b959cd95a14f06f0c4f450139bd7e60c70561d08a782611c0401",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_amp_mujoco_replay.py",
+      "sha256": "ddad506537aadb328cf06a698ec532bd7c1371c8c855bffef786fbad679023bd",
+      "source_sha256": "ddad506537aadb328cf06a698ec532bd7c1371c8c855bffef786fbad679023bd",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_amp_replay_contract.py",
+      "sha256": "3c0dcb02eb47d896fa578528256243bc9a497c8d283124af5e96d3c91994584e",
+      "source_sha256": "3c0dcb02eb47d896fa578528256243bc9a497c8d283124af5e96d3c91994584e",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_csv_converter.py",
+      "sha256": "a95b92b9f47856e71bdb578b27a8c34b050965d565283fd43fe067abda7e6b82",
+      "source_sha256": "a95b92b9f47856e71bdb578b27a8c34b050965d565283fd43fe067abda7e6b82",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_motion_collection_converter.py",
+      "sha256": "0d5a52f706b89586a20d5915264e683c96ec16f05da1dcefcfc1b2de8e599af0",
+      "source_sha256": "0d5a52f706b89586a20d5915264e683c96ec16f05da1dcefcfc1b2de8e599af0",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_mpc_trace_replay.py",
+      "sha256": "fcbc256edafddeccbde8201985289e176510ea8d781153b0fb08da784b5e838c",
+      "source_sha256": "fcbc256edafddeccbde8201985289e176510ea8d781153b0fb08da784b5e838c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_omnidirectional_airtime.py",
+      "sha256": "f059c7b5865050b38bf94541a869cb807ccb6ff629eef40e78c71894e62fd751",
+      "source_sha256": "f059c7b5865050b38bf94541a869cb807ccb6ff629eef40e78c71894e62fd751",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_optional_feet_air_time.py",
+      "sha256": "9334eb888a65daf0c914e9b01852cfde0f502a441951316be809c9af28876264",
+      "source_sha256": "9334eb888a65daf0c914e9b01852cfde0f502a441951316be809c9af28876264",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_pace_torque_reporting.py",
+      "sha256": "cd47db562fb4e5f282dfeb15c27ded90e7df3e0b4ed5f9e5b6ffeb60d2f9ffb3",
+      "source_sha256": "cd47db562fb4e5f282dfeb15c27ded90e7df3e0b4ed5f9e5b6ffeb60d2f9ffb3",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_position_controller.py",
+      "sha256": "7e11e5d46d3c7985763e8383ff8aaf2e9ac23be5fcfbb2bfa0819e21deb11876",
+      "source_sha256": "7e11e5d46d3c7985763e8383ff8aaf2e9ac23be5fcfbb2bfa0819e21deb11876",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_posture_runner_logging.py",
+      "sha256": "83839b10367780268880e8cdcbb1fd9328d7a0de0093c7ac2ad330b6b57e6903",
+      "source_sha256": "83839b10367780268880e8cdcbb1fd9328d7a0de0093c7ac2ad330b6b57e6903",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_privileged_checkpoint_migration.py",
+      "sha256": "dc4126d47cf84e221a7bad648416a48a7a8722b4da71a679a0fffddc897e24c5",
+      "source_sha256": "dc4126d47cf84e221a7bad648416a48a7a8722b4da71a679a0fffddc897e24c5",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_privileged_critic_cfg.py",
+      "sha256": "4dc84c5d83e73502de4d89c03d806edded4f3b56493438481838da8ac522a518",
+      "source_sha256": "4dc84c5d83e73502de4d89c03d806edded4f3b56493438481838da8ac522a518",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_privileged_observations.py",
+      "sha256": "0c3aab7010f9f6616416d908ae46cad47e5c52fc16dc7e5a9b02d89c7f8f994a",
+      "source_sha256": "0c3aab7010f9f6616416d908ae46cad47e5c52fc16dc7e5a9b02d89c7f8f994a",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_privileged_runtime.py",
+      "sha256": "b3a8acc3bea1ad5642e7af551f1b3636f30215b11f9db60524ae4f5753d7ce47",
+      "source_sha256": "b3a8acc3bea1ad5642e7af551f1b3636f30215b11f9db60524ae4f5753d7ce47",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_pure_yaw_counterfactual.py",
+      "sha256": "28aed64674195581e56022eecc5f8ac64deccc8ca869a308ed47a7e509f4bd32",
+      "source_sha256": "28aed64674195581e56022eecc5f8ac64deccc8ca869a308ed47a7e509f4bd32",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_runtime_control_contract.py",
+      "sha256": "05475597d2e84bc1799d5998f154af26f8cdfeb347db4cfe7d70b17763d936b5",
+      "source_sha256": "05475597d2e84bc1799d5998f154af26f8cdfeb347db4cfe7d70b17763d936b5",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_simple_terrain_velocity.py",
+      "sha256": "858f1a94070a309cd09b4d7173918fabc4922fad517bfaaf9f16b11c4c75a3d2",
+      "source_sha256": "858f1a94070a309cd09b4d7173918fabc4922fad517bfaaf9f16b11c4c75a3d2",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_sustained_base_contact.py",
+      "sha256": "9ce47a46e1d93a56a772242cfbcd86afabf707013d1aeeec11085851042a8bf1",
+      "source_sha256": "9ce47a46e1d93a56a772242cfbcd86afabf707013d1aeeec11085851042a8bf1",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_terrain_posture.py",
+      "sha256": "0ddb8c0374beffe6543638941df617db9365517dc612a45bc27cb10df3a4e266",
+      "source_sha256": "0ddb8c0374beffe6543638941df617db9365517dc612a45bc27cb10df3a4e266",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_terrain_recovery_progress.py",
+      "sha256": "5f48d38e7249fa5cc73e4132ca7b7fbb6dd3aac413287c0ce38e5b99d45c638c",
+      "source_sha256": "5f48d38e7249fa5cc73e4132ca7b7fbb6dd3aac413287c0ce38e5b99d45c638c",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_terrain_training_monitor.py",
+      "sha256": "c3214308633581775092e6ada8bb80c15e25df0e6494434b0f1edd44ac3050ec",
+      "source_sha256": "c3214308633581775092e6ada8bb80c15e25df0e6494434b0f1edd44ac3050ec",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_training_console.py",
+      "sha256": "4bced146412370b933cfa74a8de566b7f8391c5af125ea2eea7e5e27b8c8e02f",
+      "source_sha256": "4bced146412370b933cfa74a8de566b7f8391c5af125ea2eea7e5e27b8c8e02f",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_training_diagnostics.py",
+      "sha256": "38ad7205b45846691ba833ff7e7ab6dd35522b8da13f12903d7f2772d55a0f50",
+      "source_sha256": "38ad7205b45846691ba833ff7e7ab6dd35522b8da13f12903d7f2772d55a0f50",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_variable_tread_presets.py",
+      "sha256": "c437caf00e880ae134b402ec30132a329821c7bc8d7ace8b8ce59ed3be6400f0",
+      "source_sha256": "c437caf00e880ae134b402ec30132a329821c7bc8d7ace8b8ce59ed3be6400f0",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_variable_tread_stairs.py",
+      "sha256": "76e35592f819a8a5e07ee974ef0c462dbdf8347de7618101b4d4c56aa5bfeb08",
+      "source_sha256": "76e35592f819a8a5e07ee974ef0c462dbdf8347de7618101b4d4c56aa5bfeb08",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_variable_tread_zero_offset_cfg.py",
+      "sha256": "7d6fdd789e617b7ff80f939c8926cb01a2a923ea2e5a27d441fb3db676a18851",
+      "source_sha256": "7d6fdd789e617b7ff80f939c8926cb01a2a923ea2e5a27d441fb3db676a18851",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_velocity_command_curriculum.py",
+      "sha256": "9daf7f2bd3a7f2cab264bd835b3fbe2e35a7877b48338c62f2160e709b292529",
+      "source_sha256": "9daf7f2bd3a7f2cab264bd835b3fbe2e35a7877b48338c62f2160e709b292529",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_windows_keyboard.py",
+      "sha256": "40c2c1be1e709822377332fd82fb1fc3d4c2139e7288a75bb2a572a03bf2a440",
+      "source_sha256": "40c2c1be1e709822377332fd82fb1fc3d4c2139e7288a75bb2a572a03bf2a440",
+      "status": "copied"
+    },
+    {
+      "path": "tools/check_gogo2.py",
+      "sha256": "25bfa5eeff569e69e8c9804b39b7ffdd35479dc9e292b09543112555fb8c7b46",
+      "status": "added"
+    },
+    {
+      "path": "tools/check_joint_order.py",
+      "sha256": "fca89c55b70cc219935b0d62f7aab50d2f0910be4c61baea20a749e18fb3c299",
+      "source_sha256": "fca89c55b70cc219935b0d62f7aab50d2f0910be4c61baea20a749e18fb3c299",
+      "status": "copied"
+    },
+    {
+      "path": "tools/collect_mpc_command_grid.py",
+      "sha256": "7b027358af9117e01fc0159c350f75ae37c82e7fb54af4c4a5f838c79b9b233a",
+      "source_sha256": "7b027358af9117e01fc0159c350f75ae37c82e7fb54af4c4a5f838c79b9b233a",
+      "status": "copied"
+    },
+    {
+      "path": "tools/collect_upstream_mpc_amp.py",
+      "sha256": "caa56285e9c3cea38318f6cad3b71c1f3e534dcbc26357d2adda018b82bca831",
+      "source_sha256": "caa56285e9c3cea38318f6cad3b71c1f3e534dcbc26357d2adda018b82bca831",
+      "status": "copied"
+    },
+    {
+      "path": "tools/collect_upstream_mpc_pure_yaw.py",
+      "sha256": "b6f75329e97293e01fa5b4e20466f40ab88ebe0753cd7e4c7660b9d6200ebb59",
+      "source_sha256": "b6f75329e97293e01fa5b4e20466f40ab88ebe0753cd7e4c7660b9d6200ebb59",
+      "status": "copied"
+    },
+    {
+      "path": "tools/export_esp32_policy.py",
+      "sha256": "0c9bc72141d0599eaddb69b4064f838f17484f19bce386581247ed2462feb320",
+      "source_sha256": "0c9bc72141d0599eaddb69b4064f838f17484f19bce386581247ed2462feb320",
+      "status": "copied"
+    },
+    {
+      "path": "tools/export_rk3566_policy.py",
+      "sha256": "e6aed12e3f2f079501828e20e2821b8eb493267aabde0c1260a178476154ed24",
+      "source_sha256": "e6aed12e3f2f079501828e20e2821b8eb493267aabde0c1260a178476154ed24",
+      "status": "copied"
+    },
+    {
+      "path": "tools/export_rk3566_policy_from_onnx.py",
+      "sha256": "2b415c3987e05e8a6219ed1af3e0c0ea0bc8e0662cacaa40b41c2fd8566133ce",
+      "source_sha256": "2b415c3987e05e8a6219ed1af3e0c0ea0bc8e0662cacaa40b41c2fd8566133ce",
+      "status": "copied"
+    },
+    {
+      "path": "tools/inspect_dog_joints.py",
+      "sha256": "476af0eae3768fc04099d55ff86ed2218377a8265db54e5e01179128c63da66d",
+      "source_sha256": "476af0eae3768fc04099d55ff86ed2218377a8265db54e5e01179128c63da66d",
+      "status": "copied"
+    },
+    {
+      "path": "tools/play_position_controller_mujoco.py",
+      "sha256": "38863b847b4b22a921df402a1b87ed3a46fb961b0e950b0e097a869a2a453a64",
+      "source_sha256": "38863b847b4b22a921df402a1b87ed3a46fb961b0e950b0e097a869a2a453a64",
+      "status": "copied"
+    },
+    {
+      "path": "tools/plot_joint_log.py",
+      "sha256": "0b1501a9526764030ee6d556537e1916efdbe6f627616033456cbc37bfcd83a3",
+      "source_sha256": "0b1501a9526764030ee6d556537e1916efdbe6f627616033456cbc37bfcd83a3",
+      "status": "copied"
+    },
+    {
+      "path": "tools/prepare_gogo2.py",
+      "sha256": "7c23b16d434e0cc066052532646a161987b5936e80733ada6379c699f91e104e",
+      "status": "added"
+    },
+    {
+      "path": "tools/probe_rk3566_policy.py",
+      "sha256": "eb61ced5788c2c25d218a8fb742e8a78bccfd36a7b81f9d0eb003585087700ad",
+      "source_sha256": "eb61ced5788c2c25d218a8fb742e8a78bccfd36a7b81f9d0eb003585087700ad",
+      "status": "copied"
+    },
+    {
+      "path": "tools/run_position_controller.py",
+      "sha256": "3ffd21aebfc3bba38816dac709f41c42332810813a959b99c058b18abcb6cc85",
+      "source_sha256": "3ffd21aebfc3bba38816dac709f41c42332810813a959b99c058b18abcb6cc85",
+      "status": "copied"
+    },
+    {
+      "path": "tools/run_rk3566_gui_infer.sh",
+      "sha256": "a407b7a3d894aa4f940d5ab30b13fcf6e9ffd87c0c1b7ecff96f7c3cf85b0a49",
+      "source_sha256": "a407b7a3d894aa4f940d5ab30b13fcf6e9ffd87c0c1b7ecff96f7c3cf85b0a49",
+      "status": "copied"
+    },
+    {
+      "path": "tools/run_upstream_mpc_keyboard.py",
+      "sha256": "5ef85556c40e871458c4fb95bb520213bdc57b91708ecf30c5f7d8edd4cfb878",
+      "source_sha256": "5ef85556c40e871458c4fb95bb520213bdc57b91708ecf30c5f7d8edd4cfb878",
+      "status": "copied"
+    },
+    {
+      "path": "tools/ssh_bind_interface_proxy.py",
+      "sha256": "6cf70d60f39ac1b0a92dba06b7c4271b78aa9b07cf891e208194dfe18aebf90c",
+      "source_sha256": "6cf70d60f39ac1b0a92dba06b7c4271b78aa9b07cf891e208194dfe18aebf90c",
+      "status": "copied"
+    },
+    {
+      "path": "training/AGENTS.md",
+      "sha256": "49caaed02623ad497c7302902a3dca6ce62ca101a3e01f542f121c0745da1a36",
+      "source_sha256": "49caaed02623ad497c7302902a3dca6ce62ca101a3e01f542f121c0745da1a36",
+      "status": "copied"
+    },
+    {
+      "path": "training/audit_a1_mpc_amp_replay.py",
+      "sha256": "bb6fcff4b9080fc381d30f0fcfc8ff0f12da8cee294c23d24780de7f8aed2dd2",
+      "source_sha256": "bb6fcff4b9080fc381d30f0fcfc8ff0f12da8cee294c23d24780de7f8aed2dd2",
+      "status": "copied"
+    },
+    {
+      "path": "training/audit_amp_checkpoint.py",
+      "sha256": "200c36f4f5b102074e50652b00afe228d71a357d1d257482820bd0fa174e2f08",
+      "source_sha256": "200c36f4f5b102074e50652b00afe228d71a357d1d257482820bd0fa174e2f08",
+      "status": "copied"
+    },
+    {
+      "path": "training/audit_dreamwaq_config.py",
+      "sha256": "f6385adec2d9669e3505278f3d62d29c01fafa2bc4cbc6eb8e9fc71859616318",
+      "source_sha256": "f6385adec2d9669e3505278f3d62d29c01fafa2bc4cbc6eb8e9fc71859616318",
+      "status": "copied"
+    },
+    {
+      "path": "training/audit_dreamwaq_runtime.py",
+      "sha256": "eec5017abc5b00596ac29af2b1d8e8bbc16fa4e3ee485dd4da9a8f01b22652d2",
+      "source_sha256": "eec5017abc5b00596ac29af2b1d8e8bbc16fa4e3ee485dd4da9a8f01b22652d2",
+      "status": "copied"
+    },
+    {
+      "path": "training/collect_bridge_handoff_states.py",
+      "sha256": "08e966f4bdf5e126376f78f621bb84814c87aa30327aedb4028ec870d129fbb4",
+      "source_sha256": "08e966f4bdf5e126376f78f621bb84814c87aa30327aedb4028ec870d129fbb4",
+      "status": "copied"
+    },
+    {
+      "path": "training/collect_dreamwaq_pure_yaw.py",
+      "sha256": "49f33f19f7b400750741d19e3d3ab05aabaeb09dd960f186fbfa6ddedfee650f",
+      "source_sha256": "49f33f19f7b400750741d19e3d3ab05aabaeb09dd960f186fbfa6ddedfee650f",
+      "status": "copied"
+    },
+    {
+      "path": "training/collect_flat_switch_states.py",
+      "sha256": "ffb70c45b6a33a7f5facac0c128f2dcee0744f56a455d228f58f2f2b55f5feea",
+      "source_sha256": "ffb70c45b6a33a7f5facac0c128f2dcee0744f56a455d228f58f2f2b55f5feea",
+      "status": "copied"
+    },
+    {
+      "path": "training/compare_dreamwaq_capability.py",
+      "sha256": "e59c9b7f1d101193b8220d5f3857cb9db47673b214e44305a816bbe913761191",
+      "source_sha256": "e59c9b7f1d101193b8220d5f3857cb9db47673b214e44305a816bbe913761191",
+      "status": "copied"
+    },
+    {
+      "path": "training/compare_pure_yaw_trajectories.py",
+      "sha256": "cbecd11476fcdbb3c63b1e12e23994cb5da03d4fa5f2651c57773eaf5d54e215",
+      "source_sha256": "cbecd11476fcdbb3c63b1e12e23994cb5da03d4fa5f2651c57773eaf5d54e215",
+      "status": "copied"
+    },
+    {
+      "path": "training/convert_a1_amp_motions.py",
+      "sha256": "3ba93860cf2383af294fe32fcb3082fe16bf9ee1118f76e4bdfc410407fcf0f0",
+      "source_sha256": "3ba93860cf2383af294fe32fcb3082fe16bf9ee1118f76e4bdfc410407fcf0f0",
+      "status": "copied"
+    },
+    {
+      "path": "training/convert_mpc_amp_experts.py",
+      "sha256": "a1e335f33da11f6c411c37e97d4edad9f59c6a75c93172f93eef908f4502014b",
+      "source_sha256": "a1e335f33da11f6c411c37e97d4edad9f59c6a75c93172f93eef908f4502014b",
+      "status": "copied"
+    },
+    {
+      "path": "training/convert_mpc_csv_amp_dataset.py",
+      "sha256": "234490d8cc1d050bad98d5b325c618bf853d93037b2f1bbbd092788ef8970873",
+      "source_sha256": "234490d8cc1d050bad98d5b325c618bf853d93037b2f1bbbd092788ef8970873",
+      "status": "copied"
+    },
+    {
+      "path": "training/convert_reference_mocap_to_amp.py",
+      "sha256": "81baeea567f8393ce6e346b478e80b81158764d38be687350d6a5ac05bf4bcd7",
+      "source_sha256": "81baeea567f8393ce6e346b478e80b81158764d38be687350d6a5ac05bf4bcd7",
+      "status": "copied"
+    },
+    {
+      "path": "training/debug_dog_env_boot.py",
+      "sha256": "ea4720f3360eea1c48243971d95755c65ae5e3ead167ed752a84a3cc01f63f90",
+      "source_sha256": "ea4720f3360eea1c48243971d95755c65ae5e3ead167ed752a84a3cc01f63f90",
+      "status": "copied"
+    },
+    {
+      "path": "training/diagnose_dog_open_loop.py",
+      "sha256": "f8dd60f93e47c28fe4cc45a5ae94338e9b515170f1433c395d11fc8cbeab5125",
+      "source_sha256": "f8dd60f93e47c28fe4cc45a5ae94338e9b515170f1433c395d11fc8cbeab5125",
+      "status": "copied"
+    },
+    {
+      "path": "training/diagnose_dreamwaq_failure_points.py",
+      "sha256": "670ecd67b087d6ddd033f40682a37e8cb0f57ec1c698e53fd6673a7b70334088",
+      "source_sha256": "670ecd67b087d6ddd033f40682a37e8cb0f57ec1c698e53fd6673a7b70334088",
+      "status": "copied"
+    },
+    {
+      "path": "training/diagnose_dreamwaq_terrain.py",
+      "sha256": "b144a1c8b9641a054e97f8279f398346be8c18d942c5ffdaeacd60bfd74024f8",
+      "source_sha256": "b144a1c8b9641a054e97f8279f398346be8c18d942c5ffdaeacd60bfd74024f8",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-flatrough500-grid20-launch.md",
+      "sha256": "b14e12d55d635fd3e2bd387cb700c596ac7ae6755d047adb0c26dc1a16c33f11",
+      "source_sha256": "b14e12d55d635fd3e2bd387cb700c596ac7ae6755d047adb0c26dc1a16c33f11",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-flatrough500-launch.md",
+      "sha256": "dda2d4d1a5f46e38459b2f4bb150f29078804ccfde3cbe9a8d27f38de772e106",
+      "source_sha256": "dda2d4d1a5f46e38459b2f4bb150f29078804ccfde3cbe9a8d27f38de772e106",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-flatrough500-plan.md",
+      "sha256": "58f2300d57ac6ca70b1c407377d6bdbc6ae05aa2cbe004fceb4531b44f7e5d71",
+      "source_sha256": "58f2300d57ac6ca70b1c407377d6bdbc6ae05aa2cbe004fceb4531b44f7e5d71",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-heading-flat50-amp1-launch.md",
+      "sha256": "bc9d3bcfd9e6c7b22b1af8261086016519416e3d3d2197c431a8eb37e4345cb9",
+      "source_sha256": "bc9d3bcfd9e6c7b22b1af8261086016519416e3d3d2197c431a8eb37e4345cb9",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-heading-flat50-launch.md",
+      "sha256": "162217e96b33895aee1e943c0dd1360a8c956074ef8d5a5a353c9140d07ef4d9",
+      "source_sha256": "162217e96b33895aee1e943c0dd1360a8c956074ef8d5a5a353c9140d07ef4d9",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-heading-flat50-plan.md",
+      "sha256": "bd340da70bbc703578f7046bee9c51730271830f987e5fbaf5e08c319312aa66",
+      "source_sha256": "bd340da70bbc703578f7046bee9c51730271830f987e5fbaf5e08c319312aa66",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-task08-amp07-1024-continuation.md",
+      "sha256": "0ff1bec3bd952ad4ae16306e6a4cfb3a038b12577f1609b9b864273ec8085bd3",
+      "source_sha256": "0ff1bec3bd952ad4ae16306e6a4cfb3a038b12577f1609b9b864273ec8085bd3",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-24-task08-amp07-1024-launch.md",
+      "sha256": "a53e1a31ec605b122163dcfb8d4aa2b7c136319168721c9ef7d21f5629997c44",
+      "source_sha256": "a53e1a31ec605b122163dcfb8d4aa2b7c136319168721c9ef7d21f5629997c44",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-25-actioncost01-slip1-launch.md",
+      "sha256": "fb87b20bab24dcd4dca0869eed717b4b4bf16acc740d1c8241453b6c897a2b89",
+      "source_sha256": "fb87b20bab24dcd4dca0869eed717b4b4bf16acc740d1c8241453b6c897a2b89",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-25-contact-slip-launch.md",
+      "sha256": "5f08bc2d8caea19e4551f3ecf01782dde4d77a69deab90602c5a17a374c0ec22",
+      "source_sha256": "5f08bc2d8caea19e4551f3ecf01782dde4d77a69deab90602c5a17a374c0ec22",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-25-contact-slip1-launch.md",
+      "sha256": "ec9be1855aa76dbb6bcaa2a2e9095095b372f59d06a9e615c6d427c6f0f71115",
+      "source_sha256": "ec9be1855aa76dbb6bcaa2a2e9095095b372f59d06a9e615c6d427c6f0f71115",
+      "status": "copied"
+    },
+    {
+      "path": "training/docs/2026-10-25-contact-slip3x-launch.md",
+      "sha256": "6b831cdfbccf49f763c877a23cab669bf93c47ee1b8ceab71ae54547146509d8",
+      "source_sha256": "6b831cdfbccf49f763c877a23cab669bf93c47ee1b8ceab71ae54547146509d8",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_a1_joint_symmetry.py",
+      "sha256": "adc65d1d6c9e83a5e6f6cd5b715461c9d61293362b11b20415e50e526c16eecf",
+      "source_sha256": "adc65d1d6c9e83a5e6f6cd5b715461c9d61293362b11b20415e50e526c16eecf",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_a1_pace_reentry_contact.py",
+      "sha256": "5f69ac370882cf36facc38affc677fa6bd4e200d625a1d2d789a6f510097c46e",
+      "source_sha256": "5f69ac370882cf36facc38affc677fa6bd4e200d625a1d2d789a6f510097c46e",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_dog_policy.py",
+      "sha256": "62f4f1a12f8a024035ef8381f48f2b505a5e0c488803a67ad00d97e45d9244a5",
+      "source_sha256": "62f4f1a12f8a024035ef8381f48f2b505a5e0c488803a67ad00d97e45d9244a5",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_dreamwaq_locomotion.py",
+      "sha256": "745512d68491531b2a060732fa5d0e2bc70c1f39be094345667ac7f86930b2b8",
+      "source_sha256": "745512d68491531b2a060732fa5d0e2bc70c1f39be094345667ac7f86930b2b8",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_int8_policy.py",
+      "sha256": "29278f29341c182d2857a0692d164606f570d08f84b1aa3772244bd3b0a711bf",
+      "source_sha256": "29278f29341c182d2857a0692d164606f570d08f84b1aa3772244bd3b0a711bf",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_policy.py",
+      "sha256": "9ee994866062aea3fd900e14726c9667665a66825b17d8acc3018f73338a42b4",
+      "source_sha256": "9ee994866062aea3fd900e14726c9667665a66825b17d8acc3018f73338a42b4",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_stair_dual_policy.py",
+      "sha256": "93573638e7c5511500131794db9d3c2ffa93b62c6e6d13c7414bedf443dcdcd8",
+      "source_sha256": "93573638e7c5511500131794db9d3c2ffa93b62c6e6d13c7414bedf443dcdcd8",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_stair_flat_approach_dual.py",
+      "sha256": "6813ebf160d67df69409e78529318cebec7429adbfa28e01b2b606f4d67aa109",
+      "source_sha256": "6813ebf160d67df69409e78529318cebec7429adbfa28e01b2b606f4d67aa109",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_stair_policy.py",
+      "sha256": "4ac1abaaf0a8b971ca1bc6078e085af435ffc5b7b074aca9a57725ea75fef8c5",
+      "source_sha256": "4ac1abaaf0a8b971ca1bc6078e085af435ffc5b7b074aca9a57725ea75fef8c5",
+      "status": "copied"
+    },
+    {
+      "path": "training/evaluate_stair_three_stage.py",
+      "sha256": "6bfc51e62a7eaa64bd59126a8455361e980b5dfe71fbef64aa7de5aa0cdbf0df",
+      "source_sha256": "6bfc51e62a7eaa64bd59126a8455361e980b5dfe71fbef64aa7de5aa0cdbf0df",
+      "status": "copied"
+    },
+    {
+      "path": "training/export_policy.py",
+      "sha256": "7ee3c20f9a9695b57d0548ae24517d3c0ee5d04cee37e0b657a11553e6983957",
+      "source_sha256": "7ee3c20f9a9695b57d0548ae24517d3c0ee5d04cee37e0b657a11553e6983957",
+      "status": "copied"
+    },
+    {
+      "path": "training/filter_switch_state_dataset.py",
+      "sha256": "328619323a4013a629c431c85e2c57a28194897cd6aa4ad9fa11334f3486deec",
+      "source_sha256": "328619323a4013a629c431c85e2c57a28194897cd6aa4ad9fa11334f3486deec",
+      "status": "copied"
+    },
+    {
+      "path": "training/inference_heading.py",
+      "sha256": "d7b6f468dd5d49805788ef28ea25973baa106ec5ecb9a236385b77420561a90d",
+      "source_sha256": "d7b6f468dd5d49805788ef28ea25973baa106ec5ecb9a236385b77420561a90d",
+      "status": "copied"
+    },
+    {
+      "path": "training/inspect_stair_reset.py",
+      "sha256": "6425665e36c5934bbcc3ce09fd30b3c18499cc03ec4f518a0054fa2ce9265044",
+      "source_sha256": "6425665e36c5934bbcc3ce09fd30b3c18499cc03ec4f518a0054fa2ce9265044",
+      "status": "copied"
+    },
+    {
+      "path": "training/inspect_stair_switch_states.py",
+      "sha256": "5d6e5d8c004fbe31b69ef8911747475b1151c5ee80eff55361b73ae9ea130cd9",
+      "source_sha256": "5d6e5d8c004fbe31b69ef8911747475b1151c5ee80eff55361b73ae9ea130cd9",
+      "status": "copied"
+    },
+    {
+      "path": "training/isaaclab_dreamwaq_teleop_follow.py",
+      "sha256": "fc9a4cfcae277a7ab208b0a29d7253ee6ef0028a28179fb9882a853d605cb02e",
+      "source_sha256": "ecb40882ffce6fb1059edf326cdcfdbd55a9bbb681d92836ba26c32983367432",
+      "status": "adapted"
+    },
+    {
+      "path": "training/isaaclab_esp32_bridge_play.py",
+      "sha256": "ee4b1e9287e9971cda4ac04f0132004cb82b7a79e183488813abc6d6adf97e90",
+      "source_sha256": "ee4b1e9287e9971cda4ac04f0132004cb82b7a79e183488813abc6d6adf97e90",
+      "status": "copied"
+    },
+    {
+      "path": "training/isaaclab_play.py",
+      "sha256": "c6c9dc993d2b6d47c7c1d98da266fc6468f53bcd2f416cd5c99b531de7e03837",
+      "source_sha256": "617233f4df8624a9cae67a808f1046c8dd2a38f47d036eec0e811dc1cf9ce094",
+      "status": "adapted"
+    },
+    {
+      "path": "training/isaaclab_rk3566_bridge_play.py",
+      "sha256": "a85e0ba5df539122de0f52d1a9a664190a74ce52e0968d6ff321edb7bae25a77",
+      "source_sha256": "a85e0ba5df539122de0f52d1a9a664190a74ce52e0968d6ff321edb7bae25a77",
+      "status": "copied"
+    },
+    {
+      "path": "training/isaaclab_teleop_play.py",
+      "sha256": "1db78f2ed2a06c30a0f955ee32b386fc798f1598c876e85429bbf4d20934401d",
+      "source_sha256": "1db78f2ed2a06c30a0f955ee32b386fc798f1598c876e85429bbf4d20934401d",
+      "status": "copied"
+    },
+    {
+      "path": "training/isaaclab_train.py",
+      "sha256": "cfcfe66b4604ed514ebf8c610b42ab6aabbef525e1d02302b83b7294c355596a",
+      "source_sha256": "9d793bfd120ffbd493e2f9bec7968f0733ba416d4ab780898eddf9281206f49f",
+      "status": "adapted"
+    },
+    {
+      "path": "training/merge_mpc_amp_datasets.py",
+      "sha256": "12797ac7b5101606905e4d77fc4904a4376c3f503ee91234d51616dd5ca2821a",
+      "source_sha256": "12797ac7b5101606905e4d77fc4904a4376c3f503ee91234d51616dd5ca2821a",
+      "status": "copied"
+    },
+    {
+      "path": "training/migrate_privileged_checkpoint.py",
+      "sha256": "5d20f869ea835b606637ea0ff040e65501c46843b1e5d58b02b566540c0ac719",
+      "source_sha256": "5d20f869ea835b606637ea0ff040e65501c46843b1e5d58b02b566540c0ac719",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_a1_amp_dataset.py",
+      "sha256": "44f086de9be9c1fccf532a6f3ca5932baa2410d09ff4a98b8a29c0c0464fbd8a",
+      "source_sha256": "44f086de9be9c1fccf532a6f3ca5932baa2410d09ff4a98b8a29c0c0464fbd8a",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_a1_mpc_amp_dataset.py",
+      "sha256": "d0f9eca5652953e7f41934f7e6ad1bec334c83cb4352b43ddca922c326e16d7a",
+      "source_sha256": "d0f9eca5652953e7f41934f7e6ad1bec334c83cb4352b43ddca922c326e16d7a",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_a1_mpc_amp_mujoco.py",
+      "sha256": "a8ea0d44ccda8631e3764b0c47e16b3656e26fd0e168523d7684baaeebb33df6",
+      "source_sha256": "a8ea0d44ccda8631e3764b0c47e16b3656e26fd0e168523d7684baaeebb33df6",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_a1_mpc_trace.py",
+      "sha256": "c9c4fccaa1dd9433432edb2a8291a95ed483e876f9f488fd03de31ffef525486",
+      "source_sha256": "c9c4fccaa1dd9433432edb2a8291a95ed483e876f9f488fd03de31ffef525486",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_a1_pace_teleop.py",
+      "sha256": "c95681e2f031ed9f83bb6f3cd151d2eda0ed43838e686030ff0ba4a2c165ff33",
+      "source_sha256": "c95681e2f031ed9f83bb6f3cd151d2eda0ed43838e686030ff0ba4a2c165ff33",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_dog_flat.py",
+      "sha256": "35de234f84b2356db735beb6d7ce515ce380d8238b64555d0d5eaef2ab0178e9",
+      "source_sha256": "35de234f84b2356db735beb6d7ce515ce380d8238b64555d0d5eaef2ab0178e9",
+      "status": "copied"
+    },
+    {
+      "path": "training/play_reference_mocap.py",
+      "sha256": "a2cef9cf2965b743c5eb586cc37aa9e5d6fdca5d5fc2b98ce9116c71d3ef2ae9",
+      "source_sha256": "a2cef9cf2965b743c5eb586cc37aa9e5d6fdca5d5fc2b98ce9116c71d3ef2ae9",
+      "status": "copied"
+    },
+    {
+      "path": "training/replay_a1_amp_motions.py",
+      "sha256": "be2f0d1e0da64eac2a99b0e94519125167e21bd1cd27d5cb7c33c82d872327d1",
+      "source_sha256": "be2f0d1e0da64eac2a99b0e94519125167e21bd1cd27d5cb7c33c82d872327d1",
+      "status": "copied"
+    },
+    {
+      "path": "training/scan_stair_flat_approach_dual.py",
+      "sha256": "ec347b6cd2fcb8c32a5cb4e690b5fbbe1f7b9753b2ad2475178d5d4ff4d14b6d",
+      "source_sha256": "ec347b6cd2fcb8c32a5cb4e690b5fbbe1f7b9753b2ad2475178d5d4ff4d14b6d",
+      "status": "copied"
+    },
+    {
+      "path": "training/smoke_dreamwaq.py",
+      "sha256": "019570b6a45997cc7dd26ce766fa86d2962c9d98f48d46889145e1b5b7eccfa3",
+      "source_sha256": "019570b6a45997cc7dd26ce766fa86d2962c9d98f48d46889145e1b5b7eccfa3",
+      "status": "copied"
+    },
+    {
+      "path": "training/smoke_dreamwaq_amp_system.py",
+      "sha256": "a7213229d9cbed7181e8a68bdf2515aaa5bb26be4c378b40fd9a5322003efee9",
+      "source_sha256": "a7213229d9cbed7181e8a68bdf2515aaa5bb26be4c378b40fd9a5322003efee9",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_flat_calibrated_short_run.ps1",
+      "sha256": "9c2cd709235cb40fea2ad1cce3b2ff612f8fce3b56afdb63233b82b420b906cd",
+      "source_sha256": "9c2cd709235cb40fea2ad1cce3b2ff612f8fce3b56afdb63233b82b420b906cd",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_go2_zero_offset_trial.ps1",
+      "sha256": "2e4864405af2ca279ffeb8fda3fe5c7f0d925971a99b992f75e2e561966746ba",
+      "source_sha256": "2e4864405af2ca279ffeb8fda3fe5c7f0d925971a99b992f75e2e561966746ba",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_normalizer_comparison.ps1",
+      "sha256": "8d1fb669186adce6987e5ccd22424333511df1ab70504d347f96b4f3cd0d8117",
+      "source_sha256": "8d1fb669186adce6987e5ccd22424333511df1ab70504d347f96b4f3cd0d8117",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_privileged_continuation.ps1",
+      "sha256": "859c5386160009d289be99df8689910ba04d3dd5936e107d90382dd821a97816",
+      "source_sha256": "859c5386160009d289be99df8689910ba04d3dd5936e107d90382dd821a97816",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_terrain_curriculum_long_run.ps1",
+      "sha256": "b6f231ad35a7a50a5f8329b24283e584017cb5e23c8e68c9319ace3f2a515bf5",
+      "source_sha256": "b6f231ad35a7a50a5f8329b24283e584017cb5e23c8e68c9319ace3f2a515bf5",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_amp_terrain_recovery_trial.ps1",
+      "sha256": "71be89ac690c7367fe4fa1d008abeb85a6dd8cec274613a1608f9ef2b7ce80c5",
+      "source_sha256": "71be89ac690c7367fe4fa1d008abeb85a6dd8cec274613a1608f9ef2b7ce80c5",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_dreamwaq_flat_wasd.ps1",
+      "sha256": "60dc3da7f0066be8c8ee9b217b4d76d2e1dc5b78762ae24da1a039f43684dc69",
+      "source_sha256": "60dc3da7f0066be8c8ee9b217b4d76d2e1dc5b78762ae24da1a039f43684dc69",
+      "status": "copied"
+    },
+    {
+      "path": "training/start_speed_posture_continuation.ps1",
+      "sha256": "abba7fe9aa860dcf4005ba261062d40c99c63a82328bd170a6d45721f842be1a",
+      "source_sha256": "abba7fe9aa860dcf4005ba261062d40c99c63a82328bd170a6d45721f842be1a",
+      "status": "copied"
+    },
+    {
+      "path": "training/teleop_dog_policy_record.py",
+      "sha256": "f97a62cbda2506a62f1c27b372cd81700d8874328765f3aa59cc8fde2f27db21",
+      "source_sha256": "f97a62cbda2506a62f1c27b372cd81700d8874328765f3aa59cc8fde2f27db21",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_a1_pace_flat.py",
+      "sha256": "91786b8fdec55e58d92e6a1540f2b85bf1ea2207a7a440fe177abccde663daad",
+      "source_sha256": "91786b8fdec55e58d92e6a1540f2b85bf1ea2207a7a440fe177abccde663daad",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_a1_pace_impact.py",
+      "sha256": "9c5f1b04c82047944dfbb0a568d903066d9c533e1e512dbec58a7358cf0498b3",
+      "source_sha256": "9c5f1b04c82047944dfbb0a568d903066d9c533e1e512dbec58a7358cf0498b3",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_a1_pace_speed.py",
+      "sha256": "e0cc8446ea948474cbe19077978271ec59ff7679ec590f463a939c5a7f4df308",
+      "source_sha256": "e0cc8446ea948474cbe19077978271ec59ff7679ec590f463a939c5a7f4df308",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_dog_flat.py",
+      "sha256": "1e236d3cc782ec697400648c2fc13a8d7495b8ca9ad776bd677a82c09a8d4dfd",
+      "source_sha256": "1e236d3cc782ec697400648c2fc13a8d7495b8ca9ad776bd677a82c09a8d4dfd",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_dog_forward_warmup.py",
+      "sha256": "bdc1db6b060eeca3b3a3ab6745b3c706acd452708c44c918bc14083fa603d319",
+      "source_sha256": "bdc1db6b060eeca3b3a3ab6745b3c706acd452708c44c918bc14083fa603d319",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_dreamwaq.py",
+      "sha256": "e3f473a1726775462eb8cd2b46f4f9457d8f371448ebb5d91d9d57cf83131510",
+      "source_sha256": "e3f473a1726775462eb8cd2b46f4f9457d8f371448ebb5d91d9d57cf83131510",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_student.py",
+      "sha256": "11b3d672c7da2dd26e96a1fea614cf3d93d9fb41e515902ce69e3ecb9ff47fbd",
+      "source_sha256": "11b3d672c7da2dd26e96a1fea614cf3d93d9fb41e515902ce69e3ecb9ff47fbd",
+      "status": "copied"
+    },
+    {
+      "path": "training/train_teacher.py",
+      "sha256": "957af3cba8237c78c86c5259a08a81b7746e27fe3282353577ac559bfe9a0ffc",
+      "source_sha256": "957af3cba8237c78c86c5259a08a81b7746e27fe3282353577ac559bfe9a0ffc",
+      "status": "copied"
+    },
+    {
+      "path": "training/transfer_flat_to_stair_checkpoint.py",
+      "sha256": "318fc408829c4e85794c8b4d1922af91f736ebeb96935dbfc89bd7053c6a18b6",
+      "source_sha256": "318fc408829c4e85794c8b4d1922af91f736ebeb96935dbfc89bd7053c6a18b6",
+      "status": "copied"
+    },
+    {
+      "path": "training/validate_a1_pace_dreamwaq.py",
+      "sha256": "7e3f6e4ae16efd1470879c3d185c2b6385135a0bd276b750635059ee91471f72",
+      "source_sha256": "7e3f6e4ae16efd1470879c3d185c2b6385135a0bd276b750635059ee91471f72",
+      "status": "copied"
+    },
+    {
+      "path": "training_console.py",
+      "sha256": "948e0744bce57f97e173632bdb5e96c7d4aeb0c63fd4a3b319e898079e5b687b",
+      "source_sha256": "948e0744bce57f97e173632bdb5e96c7d4aeb0c63fd4a3b319e898079e5b687b",
+      "status": "copied"
+    },
+    {
+      "path": "tests/test_gogo2_teleop.py",
+      "status": "added",
+      "sha256": "164d16e667595a885f6115497cee51cc278782976919cb44534ed4a422e133f7"
+    },
+    {
+      "path": "gogo_learn/gogo2/preview.py",
+      "status": "added",
+      "sha256": "d746ff47c6b7e2e8d4d0d379df99e656fa8e258d4447ec5d35293754d7144afc"
+    },
+    {
+      "path": "tests/test_gogo2_preview.py",
+      "status": "added",
+      "sha256": "a6b4fe17d8d9e24b0d1e65921735e3d1574748c07ca03de0b9cdcdf30dd08044"
+    },
+    {
+      "path": "gogo_learn/gogo2/collisions.py",
+      "status": "added",
+      "sha256": "97072eb5acbe580ed44d1321a7250c57340045e32b431e7e230b79d5c08ef7eb"
+    },
+    {
+      "path": "tests/test_gogo2_collisions.py",
+      "status": "added",
+      "sha256": "2c0362097b49e1d94e57c520cfb8874dbb88d104027e1421b919ed8bf6b7e956"
+    },
+    {
+      "path": "tools/inspect_gogo2_collisions.py",
+      "status": "added",
+      "sha256": "3a0da4b97a9a0a2aff52446cfdbaa28509e8ece87512d2abb3b36bd2421a8b22"
+    },
+    {
+      "path": "assets/gogo2/gogo2_collisions.usda",
+      "status": "added",
+      "sha256": "08697a0821d078efc5b7db2488b07f109a8bcdd954316422572d9ba597a02164"
+    }
+  ]
+}

@@ -1,0 +1,199 @@
+#usda 1.0
+(
+    defaultPrim = "generated_robot"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+over "generated_robot" (
+    prepend references = @gogo2.usda@
+)
+{
+    over "trunk"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.216, 0, 0, 0), (0, -0.056, 6.858022075225178e-18, 0), (0, -6.000769315822031e-18, -0.049, 0), (0, 4.99997554e-12, 5.00000397e-12, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FL_hip"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0, -1.1513012854180715e-17, 0.05185000040000001, 0), (0.048000000000000015, 0, -1.0658141036401503e-17, 0), (-5.9952066422397365e-18, 0.027000010400000007, 0, 0), (0.0020000024, 0.00750000931, -0.0215749998, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FL_thigh"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.05670912343681255, -0.08633058953376481, 1.018316565368426e-9, 0), (-4.988555729408961e-10, -9.245462885285772e-10, -0.050600143399999985, 0), (0.03755062154944906, 0.024666376588843797, -8.208977461145224e-10, 0), (0.0159788625, -0.02438952, 0.0248000717, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FL_calf"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.058361903699357884, 0.04216369698993043, -0.00033294553339351725, 0), (-0.010181224472369549, 0.014081992089667178, -0.0013419453629529142, 0), (-0.0007199668875617337, 0.0011336294956570774, 0.01735831184224819, 0), (-0.0172122089, -0.0113587006, -0.00862758352, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FL_foot"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double radius = 0.00908792563
+            matrix4d xformOp:transform = ( (0.2892249400595296, -0.9405878551641877, -0.1778859768649416, 0), (0.7954572656783827, 0.13277292308803335, 0.5912859624362226, 0), (-0.5325379540718505, -0.31251533980317214, 0.7865986841208644, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FR_hip"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (-2.302602570836143e-17, 1.1513012854180715e-17, -0.05185000040000001, 0), (0.048000000000000015, -2.1316282072803006e-17, -1.0658141036401503e-17, 0), (-5.9952066422397365e-18, -0.027000010400000007, -1.1990413284479473e-17, 0), (0.00199999999, -0.00750000515, 0.0113250002, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FR_thigh"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.05670912343681255, -0.08633058953376481, -1.018316565368426e-9, 0), (-4.988554980141845e-10, -9.245461496643109e-10, 0.05060013579999999, 0), (-0.037550585359091414, -0.024666352816001862, -8.208969549536361e-10, 0), (0.0159788807, -0.0243895081, -0.0233000679, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FR_calf"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (-0.058362753196143154, -0.04216253912182023, -0.0003306571745187744, 0), (-0.010178607502998784, 0.014079183894785845, 0.0013228680471122451, 0), (-0.0007062850118861905, 0.0011131961579144201, -0.017282064820745287, 0), (-0.0170675196, -0.0112469166, 0.00858736707, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FR_foot"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double radius = 0.00908792562
+            matrix4d xformOp:transform = ( (0.289224956213864, 0.9405878524575884, -0.17788596491098121, 0), (0.795457267877065, -0.1327729468929375, 0.5912859541329567, 0), (0.5325379420141291, -0.31251533783574187, -0.7865986930657649, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RL_hip"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0, -1.1513014119834963e-17, 0.05185000610000001, 0), (0.048000000000000015, 0, -1.0658141036401503e-17, 0), (-5.9952066422397365e-18, 0.027000010400000007, 0, 0), (0.00200000069, 0.00750000516, -0.0113250096, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RL_thigh"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.057702435913110015, -0.08574627114183286, 1.4425426760123114e-9, 0), (-7.062438983081685e-10, -1.3265292558106244e-9, -0.05060019679999998, 0), (0.037294052893991035, 0.02509680792411485, -1.1784607800716022e-9, 0), (0.0162711595, -0.0242217541, 0.0211000984, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RL_calf"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (0.05836188409581798, 0.04216372421905444, -0.00033293357570166884, 0), (-0.010181243590834253, 0.014082002532612162, -0.0013422712369306118, 0), (-0.0007201587106398006, 0.0011338888724106108, 0.01735829286139755, 0), (-0.0167930996, -0.0110580461, -0.00862996116, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RL_foot"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double radius = 0.00908792549
+            matrix4d xformOp:transform = ( (-0.2892253404520069, -0.9405876594192687, -0.17788636088413992, 0), (-0.7954571774963445, 0.13277300171204554, 0.5912860634125603, 0), (-0.5325378683342339, 0.3125158955390187, -0.7865985213725457, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RR_hip"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (-2.3026028239669926e-17, 1.1513014119834963e-17, -0.05185000610000001, 0), (0.048000000000000015, -2.1316282072803006e-17, -1.0658141036401503e-17, 0), (-5.9952066422397365e-18, -0.027000010400000007, -1.1990413284479473e-17, 0), (-0.00346923187, -0.00203077502, 0.0196249969, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RR_thigh"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (-0.057702437931134255, 0.08574626978381564, 9.898702416929236e-10, 0), (4.846233182126619e-10, -2.580133640380616e-10, 0.05060019680000001, 0), (0.03729405230334184, 0.025096808801824192, -2.292136633408708e-10, 0), (0.0162711595, -0.0242217541, -0.0218000984, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RR_calf"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double size = 1
+            matrix4d xformOp:transform = ( (-0.05836272183101741, -0.04216258268502165, -0.0003306384793005994, 0), (-0.010178643890156736, 0.014079209796440095, 0.0013232422220056158, 0), (-0.0007065052374395226, 0.001113491598071145, -0.01728205664385721, 0), (-0.0172642037, -0.0115950437, -0.00851446078, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RR_foot"
+    {
+        over "sf_collision_1"
+        {
+            bool physics:collisionEnabled = 1
+            double radius = 0.00908792834
+            matrix4d xformOp:transform = ( (0.2892253419982318, 0.9405876580762363, -0.1778863654715202, 0), (0.7954571762610826, -0.13277299953908805, 0.591286065562295, 0), (0.5325378693395908, -0.3125159005043662, -0.7865985187191715, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+}
+

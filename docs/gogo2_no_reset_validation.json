@@ -1,0 +1,620 @@
+{
+  "date": "2026-11-09",
+  "diagnosis": "Normal preview inherited training base_contact termination on trunk, contact-force threshold 1 N. Only passive preview had disabled it.",
+  "fix": "Disable episode terminations for every preview mode while preserving selected motor settings. Training task termination configuration is not changed.",
+  "before_zero_gain_preview": {
+    "ok": true,
+    "run_id": "4b6c8064-28cc-451a-81c7-cf036bd521bb",
+    "task": "Gogo2-DreamWaQ-Flat-v0",
+    "steps": 300,
+    "num_envs": 1,
+    "source_sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+    "asset": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\assets\\gogo2\\gogo2.usda",
+    "runtime_code": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\isaaclab_ext\\gogo2_locomotion\\__init__.py",
+    "device": "cpu",
+    "physics_dt": 0.002,
+    "control_dt": 0.02,
+    "joint_names": [
+      "FL_hip_joint",
+      "FR_hip_joint",
+      "RL_hip_joint",
+      "RR_hip_joint",
+      "FL_thigh_joint",
+      "FR_thigh_joint",
+      "RL_thigh_joint",
+      "RR_thigh_joint",
+      "FL_calf_joint",
+      "FR_calf_joint",
+      "RL_calf_joint",
+      "RR_calf_joint"
+    ],
+    "foot_names": [
+      "FL_foot",
+      "FR_foot",
+      "RL_foot",
+      "RR_foot"
+    ],
+    "initial_foot_positions_w": [
+      [
+        [
+          0.08411221951246262,
+          0.06506295502185822,
+          0.01948918215930462
+        ],
+        [
+          0.08411219716072083,
+          -0.06506295502185822,
+          0.019489221274852753
+        ],
+        [
+          -0.06670845299959183,
+          0.06506301462650299,
+          0.018284421414136887
+        ],
+        [
+          -0.06680978089570999,
+          -0.0650629773736,
+          0.018284430727362633
+        ]
+      ]
+    ],
+    "joint_limits_rad": [
+      [
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ]
+      ]
+    ],
+    "total_mass_kg": [
+      0.6690734624862671
+    ],
+    "actual_effort_limits_nm": [
+      [
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504
+      ]
+    ],
+    "gains_provisional": true,
+    "kp": 0.0,
+    "kd": 0.0,
+    "mode": "pose_hold",
+    "actual_stiffness": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "actual_damping": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "policy_obs_shape": [
+      1,
+      270
+    ],
+    "critic_obs_shape": [
+      1,
+      125
+    ],
+    "network_forward_verified": true,
+    "optimizer_updates": 0,
+    "joint_target_clipping_verified": true,
+    "termination_count": 21,
+    "truncation_count": 0,
+    "reward_range": [
+      -0.31087779998779297,
+      0.028460221365094185
+    ],
+    "max_abs_joint_velocity_rad_s": 19.833398818969727,
+    "minimum_root_height_m": 0.03973416984081268,
+    "initial_root_height_m": 0.10999999940395355,
+    "final_root_height_m": 0.06957738101482391,
+    "final_joint_positions_deg": [
+      [
+        -13.978155136108398,
+        -13.115531921386719,
+        -11.12854290008545,
+        -6.30634069442749,
+        12.35466480255127,
+        21.510656356811523,
+        -9.521050453186035,
+        13.883662223815918,
+        -34.91228485107422,
+        -42.01636505126953,
+        -16.95500373840332,
+        -38.10458755493164
+      ]
+    ],
+    "max_abs_applied_torque_nm": 0.0
+  },
+  "after_zero_gain_preview": {
+    "ok": true,
+    "run_id": "94296616-6756-49d7-b419-bee647485cc7",
+    "task": "Gogo2-DreamWaQ-Flat-v0",
+    "steps": 300,
+    "num_envs": 1,
+    "source_sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+    "asset": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\assets\\gogo2\\gogo2.usda",
+    "runtime_code": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\isaaclab_ext\\gogo2_locomotion\\__init__.py",
+    "device": "cpu",
+    "physics_dt": 0.002,
+    "control_dt": 0.02,
+    "joint_names": [
+      "FL_hip_joint",
+      "FR_hip_joint",
+      "RL_hip_joint",
+      "RR_hip_joint",
+      "FL_thigh_joint",
+      "FR_thigh_joint",
+      "RL_thigh_joint",
+      "RR_thigh_joint",
+      "FL_calf_joint",
+      "FR_calf_joint",
+      "RL_calf_joint",
+      "RR_calf_joint"
+    ],
+    "foot_names": [
+      "FL_foot",
+      "FR_foot",
+      "RL_foot",
+      "RR_foot"
+    ],
+    "initial_foot_positions_w": [
+      [
+        [
+          0.08411221951246262,
+          0.06506295502185822,
+          0.01948918215930462
+        ],
+        [
+          0.08411219716072083,
+          -0.06506295502185822,
+          0.019489221274852753
+        ],
+        [
+          -0.06670845299959183,
+          0.06506301462650299,
+          0.018284421414136887
+        ],
+        [
+          -0.06680978089570999,
+          -0.0650629773736,
+          0.018284430727362633
+        ]
+      ]
+    ],
+    "joint_limits_rad": [
+      [
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ]
+      ]
+    ],
+    "total_mass_kg": [
+      0.6690734624862671
+    ],
+    "actual_effort_limits_nm": [
+      [
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504
+      ]
+    ],
+    "gains_provisional": true,
+    "kp": 0.0,
+    "kd": 0.0,
+    "mode": "pose_hold",
+    "automatic_resets_disabled": true,
+    "active_termination_terms": [],
+    "actual_stiffness": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "actual_damping": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "policy_obs_shape": [
+      1,
+      270
+    ],
+    "critic_obs_shape": [
+      1,
+      125
+    ],
+    "network_forward_verified": true,
+    "optimizer_updates": 0,
+    "joint_target_clipping_verified": true,
+    "termination_count": 0,
+    "truncation_count": 0,
+    "reward_range": [
+      -0.398355096578598,
+      0.028460221365094185
+    ],
+    "max_abs_joint_velocity_rad_s": 19.833398818969727,
+    "minimum_root_height_m": 0.025506164878606796,
+    "initial_root_height_m": 0.10999999940395355,
+    "final_root_height_m": 0.025506164878606796,
+    "final_joint_positions_deg": [
+      [
+        3.844933271408081,
+        -3.458906650543213,
+        26.215015411376953,
+        -9.46229362487793,
+        88.56275177001953,
+        87.62944030761719,
+        46.51515197753906,
+        85.05516052246094,
+        -27.465866088867188,
+        -28.87339210510254,
+        -43.003822326660156,
+        -35.741241455078125
+      ]
+    ],
+    "max_abs_applied_torque_nm": 0.0
+  },
+  "after_pose_hold_preview": {
+    "ok": true,
+    "run_id": "cd2f8891-e74f-4210-a4c7-4af04a35095f",
+    "task": "Gogo2-DreamWaQ-Flat-v0",
+    "steps": 100,
+    "num_envs": 1,
+    "source_sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+    "asset": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\assets\\gogo2\\gogo2.usda",
+    "runtime_code": "C:\\Users\\22319\\.codex\\worktrees\\gogo2\\My_unitree_go2_gym\\gogo-learn\\isaaclab_ext\\gogo2_locomotion\\__init__.py",
+    "device": "cpu",
+    "physics_dt": 0.002,
+    "control_dt": 0.02,
+    "joint_names": [
+      "FL_hip_joint",
+      "FR_hip_joint",
+      "RL_hip_joint",
+      "RR_hip_joint",
+      "FL_thigh_joint",
+      "FR_thigh_joint",
+      "RL_thigh_joint",
+      "RR_thigh_joint",
+      "FL_calf_joint",
+      "FR_calf_joint",
+      "RL_calf_joint",
+      "RR_calf_joint"
+    ],
+    "foot_names": [
+      "FL_foot",
+      "FR_foot",
+      "RL_foot",
+      "RR_foot"
+    ],
+    "initial_foot_positions_w": [
+      [
+        [
+          0.08411221951246262,
+          0.06506295502185822,
+          0.01948918215930462
+        ],
+        [
+          0.08411219716072083,
+          -0.06506295502185822,
+          0.019489221274852753
+        ],
+        [
+          -0.06670845299959183,
+          0.06506301462650299,
+          0.018284421414136887
+        ],
+        [
+          -0.06680978089570999,
+          -0.0650629773736,
+          0.018284430727362633
+        ]
+      ]
+    ],
+    "joint_limits_rad": [
+      [
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -0.24434609711170197,
+          0.5235987901687622
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -1.5700000524520874,
+          1.5700000524520874
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ],
+        [
+          -0.7504915595054626,
+          0.3490658402442932
+        ]
+      ]
+    ],
+    "total_mass_kg": [
+      0.6690734624862671
+    ],
+    "actual_effort_limits_nm": [
+      [
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504,
+        0.7354987263679504
+      ]
+    ],
+    "gains_provisional": true,
+    "kp": 5.0,
+    "kd": 0.1,
+    "mode": "pose_hold",
+    "automatic_resets_disabled": true,
+    "active_termination_terms": [],
+    "actual_stiffness": [
+      [
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0,
+        5.0
+      ]
+    ],
+    "actual_damping": [
+      [
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612,
+        0.10000000149011612
+      ]
+    ],
+    "policy_obs_shape": [
+      1,
+      270
+    ],
+    "critic_obs_shape": [
+      1,
+      125
+    ],
+    "network_forward_verified": true,
+    "optimizer_updates": 0,
+    "joint_target_clipping_verified": true,
+    "termination_count": 0,
+    "truncation_count": 0,
+    "reward_range": [
+      0.02384088933467865,
+      0.02999681793153286
+    ],
+    "max_abs_joint_velocity_rad_s": 1.0417046546936035,
+    "minimum_root_height_m": 0.09776347875595093,
+    "initial_root_height_m": 0.10999999940395355,
+    "final_root_height_m": 0.09855125099420547,
+    "final_joint_positions_deg": [
+      [
+        0.055314477533102036,
+        -0.04206749051809311,
+        0.012336459942162037,
+        0.005300130695104599,
+        -0.24327370524406433,
+        -0.22466781735420227,
+        -0.42418259382247925,
+        -0.4199158549308777,
+        -1.3687312602996826,
+        -1.3528822660446167,
+        -2.1323025226593018,
+        -2.1280734539031982
+      ]
+    ],
+    "max_abs_applied_torque_nm": 0.27416548132896423
+  },
+  "unit_tests": {
+    "passed": 7,
+    "failed": 0
+  },
+  "training_started": false
+}

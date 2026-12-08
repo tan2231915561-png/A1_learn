@@ -1,0 +1,174 @@
+{
+  "source_sha256": "1ec7a057f0c2cccf3139861d5fe2c726d87484bf5250929444aa400501512c51",
+  "source_file": "inspection_modified_final.usd",
+  "asset_file": "gogo2.usda",
+  "up_axis": "Z",
+  "meters_per_unit": 1.0,
+  "root_prim": "/generated_robot",
+  "revolute_joint_count": 12,
+  "fixed_joint_count": 4,
+  "joint_order": [
+    "FL_hip_joint",
+    "FR_hip_joint",
+    "RL_hip_joint",
+    "RR_hip_joint",
+    "FL_thigh_joint",
+    "FR_thigh_joint",
+    "RL_thigh_joint",
+    "RR_thigh_joint",
+    "FL_calf_joint",
+    "FR_calf_joint",
+    "RL_calf_joint",
+    "RR_calf_joint"
+  ],
+  "foot_names": [
+    "FL_foot",
+    "FR_foot",
+    "RL_foot",
+    "RR_foot"
+  ],
+  "body_masses_kg": {
+    "trunk": 0.30300000309944153,
+    "FL_hip": 0.008999974466860294,
+    "FL_thigh": 0.07400000095367432,
+    "FL_calf": 0.007000000216066837,
+    "FL_foot": 0.0020000000949949026,
+    "FR_hip": 0.009000025689601898,
+    "FR_thigh": 0.07400000095367432,
+    "FR_calf": 0.007000000216066837,
+    "FR_foot": 0.0020000000949949026,
+    "RL_hip": 0.008999974466860294,
+    "RL_thigh": 0.0739915519952774,
+    "RL_calf": 0.007000000216066837,
+    "RL_foot": 0.0020000000949949026,
+    "RR_hip": 0.0070000202395021915,
+    "RR_thigh": 0.0740818902850151,
+    "RR_calf": 0.007000000216066837,
+    "RR_foot": 0.0020000000949949026
+  },
+  "total_mass_kg": 0.6690734433941543,
+  "joint_limits_deg": {
+    "FL_hip_joint": [
+      -14.0,
+      30.0
+    ],
+    "FR_hip_joint": [
+      -14.0,
+      30.0
+    ],
+    "RL_hip_joint": [
+      -14.0,
+      30.0
+    ],
+    "RR_hip_joint": [
+      -14.0,
+      30.0
+    ],
+    "FL_thigh_joint": [
+      -89.95437622070312,
+      89.95437622070312
+    ],
+    "FR_thigh_joint": [
+      -89.95437622070312,
+      89.95437622070312
+    ],
+    "RL_thigh_joint": [
+      -89.95437622070312,
+      89.95437622070312
+    ],
+    "RR_thigh_joint": [
+      -89.95437622070312,
+      89.95437622070312
+    ],
+    "FL_calf_joint": [
+      -43.0,
+      20.0
+    ],
+    "FR_calf_joint": [
+      -43.0,
+      20.0
+    ],
+    "RL_calf_joint": [
+      -43.0,
+      20.0
+    ],
+    "RR_calf_joint": [
+      -43.0,
+      20.0
+    ]
+  },
+  "usd_drives": {
+    "FL_hip_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "FR_hip_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RL_hip_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RR_hip_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "FL_thigh_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "FR_thigh_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RL_thigh_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RR_thigh_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "FL_calf_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "FR_calf_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RL_calf_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    },
+    "RR_calf_joint": {
+      "maxForce": 10.0,
+      "stiffness": 100.0,
+      "damping": 0.0
+    }
+  },
+  "max_geometry_error_m": 1.734723475976807e-18,
+  "max_com_error_m": 0.0,
+  "max_joint_anchor_error_m": 6.821636588938418e-09,
+  "drive_policy": "Preserve authored USD values; not identified hardware parameters",
+  "training_started": false,
+  "runtime_actuation": {
+    "max_torque_kgf_cm": 7.5,
+    "max_torque_nm": 0.73549875,
+    "gain_status": "undetermined by user; simulation preview defaults only",
+    "preview_kp": 5.0,
+    "preview_kd": 0.1
+  }
+}

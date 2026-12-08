@@ -1,0 +1,12 @@
+{
+  "samples": 8192,
+  "obs_dim": 47,
+  "action_dim": 12,
+  "mean_abs_error": 0.017119692638516426,
+  "max_abs_error": 0.15015077590942383,
+  "p95_abs_error": 0.045512232929468155,
+  "fp32_action_abs_max": 10.773180961608887,
+  "int8_action_abs_max": 10.743517875671387,
+  "checkpoint": "/home/cb/IsaacLab/logs/rsl_rl/gogo_a1_flat_student/2026-06-03_09-28-59_stand_and_translate_from717/model_936.pt",
+  "checksum": "0x2daac9bf"
+}

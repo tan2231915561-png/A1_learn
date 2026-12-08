@@ -1,0 +1,108 @@
+#usda 1.0
+(
+    defaultPrim = "generated_robot"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+over "generated_robot" (
+    prepend references = @inspection_modified_final.usd@
+)
+{
+    over "FL_foot"
+    {
+        point3f physics:centerOfMass = (0.00005067072, -0.00027755584, -0.0012685428)
+        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.181819909, 0.10503309899999999, -0.0540406411, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+        over "FL_foot_visual_1"
+        {
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.181819909, -0.105033099, 0.0540406411, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        over "sf_collision_1"
+        {
+            matrix4d xformOp:transform = ( (0.2892249400595296, -0.9405878551641877, -0.1778859768649416, 0), (0.7954572656783827, 0.13277292308803335, 0.5912859624362226, 0), (-0.5325379540718505, -0.31251533980317214, 0.7865986841208644, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FL_foot_joint"
+    {
+        point3f physics:localPos1 = (-0.18181992, -0.1050331, 0.05404064)
+    }
+
+    over "FR_foot"
+    {
+        point3f physics:centerOfMass = (0.000050666917, 0.00027755852, -0.0012685427)
+        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.181819883, -0.025092823600000008, -0.05404063370000001, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+        over "FR_foot_visual_1"
+        {
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.181819883, 0.0250928236, 0.0540406337, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        over "sf_collision_1"
+        {
+            matrix4d xformOp:transform = ( (0.289224956213864, 0.9405878524575884, -0.17788596491098121, 0), (0.795457267877065, -0.1327729468929375, 0.5912859541329567, 0), (0.5325379420141291, -0.31251533783574187, -0.7865986930657649, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "FR_foot_joint"
+    {
+        point3f physics:localPos1 = (-0.18181989, 0.025092823, 0.054040633)
+    }
+
+    over "RL_foot"
+    {
+        point3f physics:centerOfMass = (-0.000050671202, -0.0002775633, -0.0012685435)
+        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.030999256099999997, 0.10503309900000002, -0.0552454104, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+        over "RL_foot_visual_1"
+        {
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.0309992561, -0.105033099, 0.0552454104, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        over "sf_collision_1"
+        {
+            matrix4d xformOp:transform = ( (-0.2892253404520069, -0.9405876594192687, -0.17788636088413992, 0), (-0.7954571774963445, 0.13277300171204554, 0.5912860634125603, 0), (-0.5325378683342339, 0.3125158955390187, -0.7865985213725457, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RL_foot_joint"
+    {
+        point3f physics:localPos1 = (-0.030999256, -0.1050331, 0.05524541)
+    }
+
+    over "RR_foot"
+    {
+        point3f physics:centerOfMass = (0.000050669685, 0.00027756032, -0.0012685383)
+        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0.030897890999999993, -0.025092825400000004, -0.0552454119, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+
+        over "RR_foot_visual_1"
+        {
+            matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-0.030897891, 0.0250928254, 0.0552454119, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+
+        over "sf_collision_1"
+        {
+            matrix4d xformOp:transform = ( (0.2892253419982318, 0.9405876580762363, -0.1778863654715202, 0), (0.7954571762610826, -0.13277299953908805, 0.591286065562295, 0), (0.5325378693395908, -0.3125159005043662, -0.7865985187191715, 0), (0, 0, 0, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
+    }
+
+    over "RR_foot_joint"
+    {
+        point3f physics:localPos1 = (-0.030897891, 0.025092825, 0.05524541)
+    }
+}
+

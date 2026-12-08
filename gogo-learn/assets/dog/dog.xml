@@ -1,0 +1,150 @@
+<mujoco model="simplified_12dof_dog">
+  <!--
+    Simplified 12-DOF quadruped MJCF.
+
+    Units: meter, kilogram, radian, Newton-meter.
+    Coordinate frame: +X forward, +Y left, +Z up.
+
+    User-provided parameters:
+      thigh length: 0.070 m
+      calf length: 0.070 m
+      hip abduction axis to hip pitch axis lateral offset: 0.005 m
+      left/right thigh and calf plane spacing: 0.140 m
+      body mass: 0.430 kg
+      thigh mass: 0.072 kg each
+      lower leg mass: 0.008 kg each, split between calf and foot
+
+    7 kgf*cm servo-class reference:
+      actuator torque limit: 7 kgf*cm = 0.686466 N*m
+      joint frictionloss is not published in the servo spec, so 0.010 N*m
+      is used as an adjustable Coulomb friction starting point.
+  -->
+
+  <compiler angle="radian" autolimits="true"/>
+
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="RK4"/>
+
+  <default>
+    <joint damping="0.001" frictionloss="0.010" armature="0.00002"/>
+    <geom friction="0.8 0.005 0.0001" condim="3"/>
+  </default>
+
+  <asset>
+    <material name="body_mat" rgba="0.18 0.22 0.26 1"/>
+    <material name="left_leg_mat" rgba="0.2 0.48 0.85 1"/>
+    <material name="right_leg_mat" rgba="0.86 0.42 0.18 1"/>
+    <material name="joint_mat" rgba="0.08 0.08 0.08 1"/>
+    <material name="foot_mat" rgba="0.03 0.03 0.03 1"/>
+  </asset>
+
+  <worldbody>
+    <light name="key_light" pos="0 -0.6 0.8" dir="0 0.5 -1"/>
+
+    <body name="base" pos="0 0 0.155">
+      <freejoint name="base_freejoint"/>
+      <geom
+        name="base_geom"
+        type="box"
+        size="0.1 0.065 0.0225"
+        mass="0.430"
+        material="body_mat"/>
+      <site name="imu" pos="0 0 0" size="0.004" rgba="0.1 0.9 0.1 1"/>
+
+      <body name="fl_hip" pos="0.075 0.065 0">
+        <inertial pos="0 0 0" mass="0.001" diaginertia="0.000001 0.000001 0.000001"/>
+        <joint name="fl_hip_abduction" type="hinge" axis="1 0 0" range="-0.8 0.8"/>
+        <geom name="fl_hip_motor_geom" type="sphere" size="0.014" density="0" contype="0" conaffinity="0" material="joint_mat"/>
+        <geom name="fl_hip_offset_geom" type="capsule" fromto="0 0 0 0 0.005 0" size="0.006" density="0" contype="0" conaffinity="0" material="left_leg_mat"/>
+        <body name="fl_thigh" pos="0 0.005 0">
+          <joint name="fl_hip_pitch" type="hinge" axis="0 1 0" range="-1.4 1.4"/>
+          <geom name="fl_thigh_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.009" mass="0.072" material="left_leg_mat"/>
+          <body name="fl_calf" pos="0 0 -0.07">
+            <joint name="fl_knee" type="hinge" axis="0 1 0" range="-2.6 0.2"/>
+            <geom name="fl_calf_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.007" mass="0.006" material="left_leg_mat"/>
+            <body name="fl_foot" pos="0 0 -0.07">
+              <geom name="fl_foot_geom" type="sphere" size="0.012" mass="0.002" friction="1.2 0.02 0.001" material="foot_mat"/>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="fr_hip" pos="0.075 -0.065 0">
+        <inertial pos="0 0 0" mass="0.001" diaginertia="0.000001 0.000001 0.000001"/>
+        <joint name="fr_hip_abduction" type="hinge" axis="1 0 0" range="-0.8 0.8"/>
+        <geom name="fr_hip_motor_geom" type="sphere" size="0.014" density="0" contype="0" conaffinity="0" material="joint_mat"/>
+        <geom name="fr_hip_offset_geom" type="capsule" fromto="0 0 0 0 -0.005 0" size="0.006" density="0" contype="0" conaffinity="0" material="right_leg_mat"/>
+        <body name="fr_thigh" pos="0 -0.005 0">
+          <joint name="fr_hip_pitch" type="hinge" axis="0 1 0" range="-1.4 1.4"/>
+          <geom name="fr_thigh_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.009" mass="0.072" material="right_leg_mat"/>
+          <body name="fr_calf" pos="0 0 -0.07">
+            <joint name="fr_knee" type="hinge" axis="0 1 0" range="-2.6 0.2"/>
+            <geom name="fr_calf_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.007" mass="0.006" material="right_leg_mat"/>
+            <body name="fr_foot" pos="0 0 -0.07">
+              <geom name="fr_foot_geom" type="sphere" size="0.012" mass="0.002" friction="1.2 0.02 0.001" material="foot_mat"/>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="rl_hip" pos="-0.075 0.065 0">
+        <inertial pos="0 0 0" mass="0.001" diaginertia="0.000001 0.000001 0.000001"/>
+        <joint name="rl_hip_abduction" type="hinge" axis="1 0 0" range="-0.8 0.8"/>
+        <geom name="rl_hip_motor_geom" type="sphere" size="0.014" density="0" contype="0" conaffinity="0" material="joint_mat"/>
+        <geom name="rl_hip_offset_geom" type="capsule" fromto="0 0 0 0 0.005 0" size="0.006" density="0" contype="0" conaffinity="0" material="left_leg_mat"/>
+        <body name="rl_thigh" pos="0 0.005 0">
+          <joint name="rl_hip_pitch" type="hinge" axis="0 1 0" range="-1.4 1.4"/>
+          <geom name="rl_thigh_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.009" mass="0.072" material="left_leg_mat"/>
+          <body name="rl_calf" pos="0 0 -0.07">
+            <joint name="rl_knee" type="hinge" axis="0 1 0" range="-2.6 0.2"/>
+            <geom name="rl_calf_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.007" mass="0.006" material="left_leg_mat"/>
+            <body name="rl_foot" pos="0 0 -0.07">
+              <geom name="rl_foot_geom" type="sphere" size="0.012" mass="0.002" friction="1.2 0.02 0.001" material="foot_mat"/>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="rr_hip" pos="-0.075 -0.065 0">
+        <inertial pos="0 0 0" mass="0.001" diaginertia="0.000001 0.000001 0.000001"/>
+        <joint name="rr_hip_abduction" type="hinge" axis="1 0 0" range="-0.8 0.8"/>
+        <geom name="rr_hip_motor_geom" type="sphere" size="0.014" density="0" contype="0" conaffinity="0" material="joint_mat"/>
+        <geom name="rr_hip_offset_geom" type="capsule" fromto="0 0 0 0 -0.005 0" size="0.006" density="0" contype="0" conaffinity="0" material="right_leg_mat"/>
+        <body name="rr_thigh" pos="0 -0.005 0">
+          <joint name="rr_hip_pitch" type="hinge" axis="0 1 0" range="-1.4 1.4"/>
+          <geom name="rr_thigh_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.009" mass="0.072" material="right_leg_mat"/>
+          <body name="rr_calf" pos="0 0 -0.07">
+            <joint name="rr_knee" type="hinge" axis="0 1 0" range="-2.6 0.2"/>
+            <geom name="rr_calf_geom" type="capsule" fromto="0 0 0 0 0 -0.07" size="0.007" mass="0.006" material="right_leg_mat"/>
+            <body name="rr_foot" pos="0 0 -0.07">
+              <geom name="rr_foot_geom" type="sphere" size="0.012" mass="0.002" friction="1.2 0.02 0.001" material="foot_mat"/>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="fl_hip_abduction_pos" joint="fl_hip_abduction" kp="12" ctrllimited="true" ctrlrange="-0.8 0.8" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="fl_hip_pitch_pos" joint="fl_hip_pitch" kp="12" ctrllimited="true" ctrlrange="-1.4 1.4" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="fl_knee_pos" joint="fl_knee" kp="12" ctrllimited="true" ctrlrange="-2.6 0.2" forcelimited="true" forcerange="-0.686466 0.686466"/>
+
+    <position name="fr_hip_abduction_pos" joint="fr_hip_abduction" kp="12" ctrllimited="true" ctrlrange="-0.8 0.8" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="fr_hip_pitch_pos" joint="fr_hip_pitch" kp="12" ctrllimited="true" ctrlrange="-1.4 1.4" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="fr_knee_pos" joint="fr_knee" kp="12" ctrllimited="true" ctrlrange="-2.6 0.2" forcelimited="true" forcerange="-0.686466 0.686466"/>
+
+    <position name="rl_hip_abduction_pos" joint="rl_hip_abduction" kp="12" ctrllimited="true" ctrlrange="-0.8 0.8" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="rl_hip_pitch_pos" joint="rl_hip_pitch" kp="12" ctrllimited="true" ctrlrange="-1.4 1.4" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="rl_knee_pos" joint="rl_knee" kp="12" ctrllimited="true" ctrlrange="-2.6 0.2" forcelimited="true" forcerange="-0.686466 0.686466"/>
+
+    <position name="rr_hip_abduction_pos" joint="rr_hip_abduction" kp="12" ctrllimited="true" ctrlrange="-0.8 0.8" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="rr_hip_pitch_pos" joint="rr_hip_pitch" kp="12" ctrllimited="true" ctrlrange="-1.4 1.4" forcelimited="true" forcerange="-0.686466 0.686466"/>
+    <position name="rr_knee_pos" joint="rr_knee" kp="12" ctrllimited="true" ctrlrange="-2.6 0.2" forcelimited="true" forcerange="-0.686466 0.686466"/>
+  </actuator>
+
+  <sensor>
+    <gyro name="imu_gyro" site="imu"/>
+    <accelerometer name="imu_accel" site="imu"/>
+    <framequat name="imu_quat" objtype="site" objname="imu"/>
+  </sensor>
+</mujoco>
